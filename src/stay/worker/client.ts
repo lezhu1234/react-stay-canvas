@@ -228,9 +228,13 @@ export class CanvasWorkerClient<Input, Notice> implements CanvasWorkerHandle<Inp
     })
   }
 
-  notifySurface(metrics = this.#views[0].metrics(), view?: number) {
+  notifySurface(metrics?: CanvasSurfaceMetrics, view?: number) {
     if (this.#destroying || this.#destroyed) return
-    this.#notify({ type: "surface", metrics, ...(view === undefined ? {} : { view }) })
+    this.#notify({
+      type: "surface",
+      metrics: metrics ?? this.#views[view ?? 0].metrics(),
+      ...(view === undefined ? {} : { view }),
+    })
   }
 
   cancelPointerSession(reason: PointerSessionCancelReason, view = 0) {

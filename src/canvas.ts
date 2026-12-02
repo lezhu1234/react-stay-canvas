@@ -7,7 +7,7 @@ import type {
 } from "./types/canvas"
 import type { ViewPoint } from "./types/coordinates"
 import type { Rect } from "./types/geometry"
-import type { SurfaceMetrics } from "./stay/coordinates/coordinateSystem"
+import { clientToView, type SurfaceMetrics } from "./stay/coordinates/coordinateSystem"
 import { clearUnownedCanvas2DContext } from "./stay/rendering/canvas2DLayerRuntime"
 import {
   createLayerRuntime,
@@ -159,13 +159,12 @@ export class Canvas {
   }
 
   clientToCanvasPoint(clientX: number, clientY: number): ViewPoint {
-    const rect = this.getSurfaceMetrics().clientRect
-    const scaleX = rect.width > 0 ? this.width / rect.width : 1
-    const scaleY = rect.height > 0 ? this.height / rect.height : 1
-    return {
-      x: (clientX - rect.left) * scaleX,
-      y: (clientY - rect.top) * scaleY,
-    }
+    const { clientRect } = this.getSurfaceMetrics()
+    return clientToView({ x: clientX, y: clientY }, {
+      clientRect,
+      logicalWidth: this.width,
+      logicalHeight: this.height,
+    })
   }
 
   public clear(context: DrawCanvasContext) {

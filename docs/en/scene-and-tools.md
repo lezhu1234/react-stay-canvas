@@ -347,6 +347,14 @@ The application bundler discovers the worker factory, for example `() => new Wor
 
 `handle.run(input, { signal, transfer })` accepts application input and transferable resources. A new task cancels and waits for the previous task to exit. `context.yield()` yields a message turn and checks cancellation. Failed preparation does not clear the accepted picture first. Use `scene.prepare()`/`scene.commit()` to atomically replace the first step of a new scene or resource set, then `appendStep()` for later complete targets. An append receipt means the data was accepted, not that the browser has displayed it. `handle.seek({ timeMs, bound })` and `handle.play({ toTimeMs, speed, bound })` expose the same bounded endpoint interpolation; `bound` is optional. `handle.viewport({ kind: "zoomBy", factor, viewAnchor })` accepts a point in View coordinates and converts it to the corresponding Content anchor before applying the native viewport zoom; pass `anchor` directly when it is already in Content coordinates. `handle.trigger(name, payload)` dispatches an application-defined manual action using only its name and plain payload data; it does not require a library-specific business event type. Asynchronous `handle.capture()` returns a PNG Blob without moving the live sample. Destruction releases the worker, DOM input and pending requests.
 
+### Multiple views of one playback timeline
+
+Pass positioned host elements, layer counts, and viewport options to `WorkerStayCanvas` through `additionalViews`. Keep this configuration stable after mounting. Each host's size drives its viewport. A zero-size host stops painting while the scene and playback continue.
+
+Layer indices start with the primary view, followed by each additional view in order. To target a layer in an additional view, use its nonnegative `layer` index. Omitted and negative indices resolve within the primary view. Custom worker layer configurations follow the same order.
+
+View 0 is the primary view. Use `handle.viewport(command, view)` to move a view's camera. In the worker, `canvas.getView(view)` provides coordinates, camera and cursor tools, and `canvas.getSurfaceMetrics(view)` provides dimensions. Input events expose their source through `e.view`. All views share one scene, seek position, and playback clock.
+
 ## Other tools
 
 ```ts

@@ -35,6 +35,7 @@ export type PointerSessionTransition = {
 
 export type EventInput<Origin = Event> = {
   originEvent: Origin
+  view?: number
   source?: CanvasInputSource
   pressedKeys: ReadonlySet<string>
   pointerSample?: PointerSample

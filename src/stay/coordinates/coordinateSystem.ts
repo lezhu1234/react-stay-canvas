@@ -46,6 +46,7 @@ export type PointerSamples = Readonly<{
 }>
 
 export type PointerCoordinates = Readonly<{
+  viewIndex?: number
   client: ClientPoint
   view: ViewPoint
   content: ContentPoint

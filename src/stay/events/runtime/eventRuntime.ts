@@ -26,6 +26,7 @@ type Store = Map<string, any>
 type EventRuntimeContext<EventName extends string, Origin> = {
   canvas: Canvas
   coordinates: CoordinateSystem
+  coordinatesForView?: (view: number) => CoordinateSystem
   store: Store
   stateStore: Store
   getState: () => string
@@ -35,6 +36,7 @@ type EventRuntimeContext<EventName extends string, Origin> = {
 type PointerMappingContext = {
   frame: CoordinateFrame
   metrics: SurfaceMetrics
+  coordinates: CoordinateSystem
 }
 
 export class EventRuntime<EventName extends string, Origin = Event> {
@@ -201,6 +203,7 @@ export class EventRuntime<EventName extends string, Origin = Event> {
       actionEvent.movement = { ...coordinates.viewMovement }
     }
 
+    if (input.view !== undefined) actionEvent.view = input.view
     const session = input.pointerSession
     if (session) {
       actionEvent.pointerId = session.pointerId
@@ -239,12 +242,11 @@ export class EventRuntime<EventName extends string, Origin = Event> {
     }
     const mappingContext = this.pointerMappingContext(input)
     this.rememberPointerMappingContext(input, mappingContext)
+    const coordinates = mappingContext.coordinates.mapPointer(
+      samples, mappingContext.metrics, mappingContext.frame
+    )
     return {
-      coordinates: this.context.coordinates.mapPointer(
-        samples,
-        mappingContext.metrics,
-        mappingContext.frame
-      ),
+      coordinates: input.view === undefined ? coordinates : { ...coordinates, viewIndex: input.view },
       frame: mappingContext.frame,
     }
   }
@@ -260,11 +262,11 @@ export class EventRuntime<EventName extends string, Origin = Event> {
       if (remembered) return remembered
     }
 
-    const metrics = this.context.canvas.getSurfaceMetrics()
-    return {
-      metrics,
-      frame: this.context.coordinates.getFrame(metrics),
-    }
+    const metrics = this.context.canvas.getSurfaceMetrics(input.view)
+    const coordinates = input.view === undefined
+      ? this.context.coordinates
+      : this.context.coordinatesForView!(input.view)
+    return { metrics, coordinates, frame: coordinates.getFrame(metrics) }
   }
 
   private rememberPointerMappingContext(

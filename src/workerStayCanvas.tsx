@@ -13,6 +13,7 @@ import type {
   WorkerStayCanvasComponent,
   WorkerStayCanvasProps,
   WorkerStayCanvasRef,
+  WorkerStayCanvasView,
 } from "./types/worker"
 import {
   createCanvasWorkerClient,
@@ -43,7 +44,7 @@ function backingSize(width: number, height: number) {
 
 function styleLayer(layer: HTMLCanvasElement, width: number, height: number) {
   layer.style.position = "absolute"
-  layer.style.display = "block"
+  layer.style.display = width > 0 && height > 0 ? "block" : "none"
   layer.style.outline = "none"
   layer.style.left = "0"
   layer.style.top = "0"
@@ -52,7 +53,7 @@ function styleLayer(layer: HTMLCanvasElement, width: number, height: number) {
 }
 
 function createTransferredLayers(
-  container: HTMLDivElement,
+  container: HTMLElement,
   layerCount: number,
   width: number,
   height: number
@@ -100,6 +101,32 @@ export function readWorkerSurfaceMetrics(
   }
 }
 
+function createObservedView({ host, layers = 1, viewport }: WorkerStayCanvasView) {
+  let width = host.clientWidth
+  let height = host.clientHeight
+  const transferred = createTransferredLayers(host, layerCountOf(layers), width, height)
+  const topLayer = transferred.layers[transferred.layers.length - 1]
+  const metrics = () => readWorkerSurfaceMetrics(topLayer, width, height)
+  return {
+    ...transferred,
+    metrics,
+    viewport,
+    observeResize(onResize: (metrics: CanvasSurfaceMetrics) => void) {
+      const observer = new ResizeObserver(() => {
+        const nextWidth = host.clientWidth
+        const nextHeight = host.clientHeight
+        if (nextWidth === width && nextHeight === height) return
+        width = nextWidth
+        height = nextHeight
+        transferred.layers.forEach((layer) => styleLayer(layer, width, height))
+        onResize(metrics())
+      })
+      observer.observe(host)
+      return () => observer.disconnect()
+    },
+  }
+}
+
 const WorkerStayCanvasImpl = forwardRef(
   <Input, Notice>(
     {
@@ -111,6 +138,7 @@ const WorkerStayCanvasImpl = forwardRef(
       passive = true,
       focusOnInit = true,
       viewport,
+      additionalViews,
       mounted,
       onNotice,
       onState,
@@ -142,6 +170,7 @@ const WorkerStayCanvasImpl = forwardRef(
       let worker: Worker | undefined
       let createdLayers: HTMLCanvasElement[] = []
       let current: MountedWorkerCanvas<Input, Notice> | undefined
+      const stopObservers: Array<() => void> = []
       let releaseOwner: void | (() => void)
       try {
         const transferred = createTransferredLayers(
@@ -151,11 +180,17 @@ const WorkerStayCanvasImpl = forwardRef(
           height
         )
         const topLayer = transferred.layers[transferred.layers.length - 1]
-        createdLayers = transferred.layers
+        createdLayers = [...transferred.layers]
+        const observedViews = additionalViews?.map((view) => {
+          const observed = createObservedView(view)
+          createdLayers.push(...observed.layers)
+          return observed
+        })
         worker = createWorker.current()
         const client = createCanvasWorkerClient<Input, Notice>({
           worker,
           layers: transferred.layers,
+          additionalViews: observedViews,
           offscreenLayers: transferred.offscreenLayers,
           metrics: () => {
             const size = current && mountedCanvas.current === current
@@ -177,6 +212,13 @@ const WorkerStayCanvasImpl = forwardRef(
           height,
         }
         mountedCanvas.current = current
+        observedViews?.forEach((observed, index) => {
+          const view = index + 1
+          stopObservers.push(observed.observeResize((metrics) => {
+            client.cancelPointerSession("resize", view)
+            client.notifySurface(metrics, view)
+          }))
+        })
         void client.ready.then(() => {
           if (!active || mountedCanvas.current !== current) return
           releaseOwner = callbacks.current.mounted?.(client as CanvasWorkerHandle<Input>)
@@ -185,7 +227,9 @@ const WorkerStayCanvasImpl = forwardRef(
           // The client reports initialization failures through onError.
         })
       } catch (error) {
-        worker?.terminate()
+        stopObservers.forEach((stop) => stop())
+        if (current) void current.client.destroy().catch(() => {})
+        else worker?.terminate()
         createdLayers.forEach((layer) => layer.remove())
         const normalized = error instanceof Error ? error : new Error(String(error))
         callbacks.current.onError?.(normalized)
@@ -193,12 +237,13 @@ const WorkerStayCanvasImpl = forwardRef(
 
       return () => {
         active = false
+        stopObservers.forEach((stop) => stop())
         if (!current) return
         if (mountedCanvas.current === current) mountedCanvas.current = undefined
         try {
           releaseOwner?.()
         } finally {
-          current.layers.forEach((layer) => layer.remove())
+          createdLayers.forEach((layer) => layer.remove())
           void current.client.destroy().catch((error) => {
             callbacks.current.onError?.(
               error instanceof Error ? error : new Error(String(error))
@@ -206,7 +251,7 @@ const WorkerStayCanvasImpl = forwardRef(
           })
         }
       }
-    }, [activeSize, layerCount, passive])
+    }, [activeSize, layerCount, passive, additionalViews])
 
     useEffect(() => {
       const current = mountedCanvas.current

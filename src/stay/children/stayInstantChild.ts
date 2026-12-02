@@ -11,7 +11,6 @@ import type {
   Matrix2D,
 } from "../../types/transform"
 import { uuid4 } from "../../utils/identifiers"
-import { parseLayer } from "../../utils/stage"
 import { mapVector } from "../transforms/affine2D"
 import {
   childPlacementEquals,
@@ -227,18 +226,19 @@ export class StayInstantChild<T extends InstantShape = InstantShape> {
 
   /** @internal Validates and normalizes a Shape layer before state is committed. */
   resolveChildShapeLayer(layer: number | undefined, _shape?: InstantShape) {
-    const normalized = parseLayer(this.canvas.layerCount, layer)
+    const normalized = this.canvas.resolveLayer(layer)
     if (this.canvas.getLayerBackend(normalized) !== "canvas2d") {
       throw new Error(`Canvas2D Child ${this.id} cannot target layer ${normalized}`)
     }
     return normalized
   }
 
-  containsPointer(point: ContentPoint): boolean {
+  containsPointer(point: ContentPoint, view?: number): boolean {
     const localPoint = this.toLocalPoint(point)
     if (!localPoint) return false
     for (const shape of this.shapeMap.values()) {
-      if (shape.contains(localPoint)) return true
+      if ((view === undefined || this.canvas.getLayerView(shape.layer) === view) &&
+          shape.contains(localPoint)) return true
     }
     return false
   }

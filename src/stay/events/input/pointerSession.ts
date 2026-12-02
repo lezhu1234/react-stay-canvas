@@ -49,7 +49,8 @@ export class PointerSession {
   constructor(
     private readonly target: HTMLCanvasElement,
     private readonly pressedState: PressedInputState,
-    private readonly inputSink: EventInputSink
+    private readonly inputSink: EventInputSink,
+    private readonly allocateSessionId = () => this.nextSessionId++
   ) {}
 
   pointerDown(event: PointerEvent) {
@@ -247,7 +248,7 @@ export class PointerSession {
   private start(event: PointerSourceEvent) {
     this.pendingCompatibilityMouseUp = undefined
     const ref: PointerSessionRef = {
-      id: this.nextSessionId++,
+      id: this.allocateSessionId(),
       startedAt: Date.now(),
       pointerId: pointerIdOf(event),
       pointerType: pointerTypeOf(event),

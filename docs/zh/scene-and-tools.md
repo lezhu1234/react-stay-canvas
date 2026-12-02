@@ -347,6 +347,14 @@ installCanvasWorker<{ positions: readonly number[] }, number>({
 
 `handle.run(input, { signal, transfer })` 支持应用输入及可转移资源。新任务取消并等待旧任务退出，任务中的 `context.yield()` 让出一次消息处理机会并检查取消。准备失败不会先清空已接受画面。新场景或资源的第一步使用 `scene.prepare()`/`scene.commit()` 原子替换，后续完整目标使用 `appendStep()`；追加回执表示数据已接受，不表示浏览器已经显示。`handle.seek({ timeMs, bound })` 和 `handle.play({ toTimeMs, speed, bound })` 使用同一套 bound 端点插值，`bound` 可省略。`handle.viewport({ kind: "zoomBy", factor, viewAnchor })` 接受 View 坐标中的点，并在原生 viewport 缩放前把它转换成对应的 Content anchor；如果调用方已有 Content 坐标，可直接传 `anchor`。`handle.trigger(name, payload)` 只用动作名称和普通 payload 数据派发应用自定义的手动动作，不要求库定义的业务事件类型。异步 `handle.capture()` 返回 PNG Blob，并保留当前采样位置；销毁结束后，线程、网页输入和未完成请求均被释放。
 
+### 一条播放时间线上的多个视口
+
+`WorkerStayCanvas` 的 `additionalViews` 接收额外视口的宿主元素、图层数和视口配置。宿主需要设置定位和可用尺寸。首次挂载后保留同一份配置，宿主尺寸变化会直接更新该视口。宿主尺寸为零时暂停绘制该侧，场景和播放继续。
+
+图层编号从主视口开始，再按附加视口顺序排列。新增图形用非负 `layer` 指定目标图层。省略编号或传入负数时，继续按主视口的图层解析。自定义 Worker 图层配置使用同样的顺序。
+
+主视口编号为 0，后续从 1 起。使用 `handle.viewport(command, view)` 调整某个视口。在 Worker 侧通过 `canvas.getView(view)` 获取坐标、视口和鼠标样式工具，通过 `canvas.getSurfaceMetrics(view)` 读取尺寸。输入事件的 `e.view` 标识来源。两个视口共用同一个场景、步进和播放时钟。
+
 ## 其他工具
 
 ```ts

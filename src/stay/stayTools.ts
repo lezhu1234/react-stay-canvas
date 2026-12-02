@@ -1,3 +1,5 @@
+import type Canvas from "../canvas"
+import type { CoordinateSystem } from "./coordinates/coordinateSystem"
 import { AnimatedShape } from "../shapes/animatedShape"
 import { InstantShape } from "../shapes/instantShape"
 import { Rectangle } from "../shapes/rectangle"
@@ -66,6 +68,70 @@ function placeImportedGeometry(
     shape.move(...shape.applyMove(offset.x, offset.y))
     shape.zoom(shape._zoom((scale - 1) * -1000, center))
   })
+}
+
+export function createViewTools(
+  root: Canvas,
+  coordinates: CoordinateSystem,
+  view = 0
+): Pick<StayTools, "coordinates" | "viewport"> {
+  const currentCoordinateFrame = () => {
+    const metrics = root.getSurfaceMetrics(view)
+    return { metrics, frame: coordinates.getFrame(metrics) }
+  }
+
+  const coordinateTools: StayCoordinates = {
+    clientToView: (point: ClientPoint) =>
+      coordinates.clientToView(point, root.getSurfaceMetrics(view)),
+    viewToClient: (point: ViewPoint) =>
+      coordinates.viewToClient(point, root.getSurfaceMetrics(view)),
+    viewToContent: (point: ViewPoint) => {
+      const { frame } = currentCoordinateFrame()
+      return coordinates.viewToContent(point, frame)
+    },
+    contentToView: (point: ContentPoint) => {
+      const { frame } = currentCoordinateFrame()
+      return coordinates.contentToView(point, frame)
+    },
+    clientToContent: (point: ClientPoint) => {
+      const { metrics, frame } = currentCoordinateFrame()
+      return coordinates.clientToContent(point, metrics, frame)
+    },
+    contentToClient: (point: ContentPoint) => {
+      const { metrics, frame } = currentCoordinateFrame()
+      return coordinates.contentToClient(point, metrics, frame)
+    },
+    viewVectorToContent: (vector: ViewVector) => {
+      const { frame } = currentCoordinateFrame()
+      return coordinates.viewVectorToContent(vector, frame)
+    },
+    contentVectorToView: (vector: ContentVector) => {
+      const { frame } = currentCoordinateFrame()
+      return coordinates.contentVectorToView(vector, frame)
+    },
+  }
+
+  return {
+    coordinates: coordinateTools,
+    viewport: {
+      get: () => coordinates.getViewport(),
+      panBy: (viewMovement: ViewVector) => coordinates.panBy(viewMovement),
+      zoomBy: (factor: number, contentAnchor?: ContentPoint) => {
+        const metrics = root.getSurfaceMetrics(view)
+        const frame = coordinates.getFrame(metrics)
+        const resolvedAnchor = contentAnchor ??
+          coordinates.viewCenterToContent(metrics, frame)
+        return coordinates.zoomBy(factor, resolvedAnchor)
+      },
+      fit: (contentBounds: ContentRect, { padding = 0 } = {}) =>
+        coordinates.fit(contentBounds, root.getSurfaceMetrics(view), padding),
+      reset: () => coordinates.reset(),
+      restore: (state: { x: number; y: number; scale: number }) =>
+        coordinates.restore(state),
+      toClientPoint: (contentPoint: ContentPoint) =>
+        coordinateTools.contentToClient(contentPoint),
+    },
+  }
 }
 
 // One factory, one unified tool surface. Every stage gets all tools.
@@ -233,62 +299,8 @@ export function stayTools<Origin>(this: Stay<any, any, Origin>): StayTools<Origi
     },
   }
 
-  const currentCoordinateFrame = () => {
-    const metrics = this.root.getSurfaceMetrics()
-    return { metrics, frame: this.coordinates.getFrame(metrics) }
-  }
-
-  const coordinateTools: StayCoordinates = {
-    clientToView: (point: ClientPoint) =>
-      this.coordinates.clientToView(point, this.root.getSurfaceMetrics()),
-    viewToClient: (point: ViewPoint) =>
-      this.coordinates.viewToClient(point, this.root.getSurfaceMetrics()),
-    viewToContent: (point: ViewPoint) => {
-      const { frame } = currentCoordinateFrame()
-      return this.coordinates.viewToContent(point, frame)
-    },
-    contentToView: (point: ContentPoint) => {
-      const { frame } = currentCoordinateFrame()
-      return this.coordinates.contentToView(point, frame)
-    },
-    clientToContent: (point: ClientPoint) => {
-      const { metrics, frame } = currentCoordinateFrame()
-      return this.coordinates.clientToContent(point, metrics, frame)
-    },
-    contentToClient: (point: ContentPoint) => {
-      const { metrics, frame } = currentCoordinateFrame()
-      return this.coordinates.contentToClient(point, metrics, frame)
-    },
-    viewVectorToContent: (vector: ViewVector) => {
-      const { frame } = currentCoordinateFrame()
-      return this.coordinates.viewVectorToContent(vector, frame)
-    },
-    contentVectorToView: (vector: ContentVector) => {
-      const { frame } = currentCoordinateFrame()
-      return this.coordinates.contentVectorToView(vector, frame)
-    },
-  }
-
   const stayTools = {
-    coordinates: coordinateTools,
-    viewport: {
-      get: () => this.coordinates.getViewport(),
-      panBy: (viewMovement: ViewVector) => this.coordinates.panBy(viewMovement),
-      zoomBy: (factor: number, contentAnchor?: ContentPoint) => {
-        const metrics = this.root.getSurfaceMetrics()
-        const frame = this.coordinates.getFrame(metrics)
-        const resolvedAnchor = contentAnchor ??
-          this.coordinates.viewCenterToContent(metrics, frame)
-        return this.coordinates.zoomBy(factor, resolvedAnchor)
-      },
-      fit: (contentBounds: ContentRect, { padding = 0 } = {}) =>
-        this.coordinates.fit(contentBounds, this.root.getSurfaceMetrics(), padding),
-      reset: () => this.coordinates.reset(),
-      restore: (state: { x: number; y: number; scale: number }) =>
-        this.coordinates.restore(state),
-      toClientPoint: (contentPoint: ContentPoint) =>
-        coordinateTools.contentToClient(contentPoint),
-    },
+    ...createViewTools(this.root, this.coordinates),
     refresh: () => {
       this.forceUpdateAllLayers()
       this.draw({ now: Date.now() })

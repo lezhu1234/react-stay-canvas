@@ -187,6 +187,11 @@ The base class provides rectangular `contains()`, `getCenterPoint()`, `applyUpda
 | `zeroShape(shapeFramesMap)` | Create a transparent zero frame |
 | `childSameAs(shape)` | Compare subclass geometry and content |
 
+`AnimatedShape.transition.type` and the easing argument to `intermediateState`
+can be `undefined`. Custom shapes and TypeScript callers that read the easing
+name should handle that case. Bounded progress continues to use the current
+timeline segment's easing when the ending segment supplies none.
+
 See [Custom Shapes](../advanced/custom-shapes.md) for implementation guidance.
 
 ## Current limitations

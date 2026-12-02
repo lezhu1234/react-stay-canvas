@@ -118,7 +118,7 @@ export class MotionCapsule extends AnimatedShape {
     before: MotionCapsule,
     after: MotionCapsule,
     ratio: number,
-    transitionType: EasingFunction,
+    transitionType: EasingFunction | undefined,
   ) {
     return new MotionCapsule(
       this.getIntermediateObj(before, after, ratio, transitionType) as MotionCapsuleProps,

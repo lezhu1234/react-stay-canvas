@@ -187,6 +187,10 @@ abstract getBound(): Rect
 | `zeroShape(shapeFramesMap)` | 创建透明零帧 |
 | `childSameAs(shape)` | 比较子类几何和内容 |
 
+`AnimatedShape.transition.type` 和 `intermediateState` 的缓动参数都可能为
+`undefined`。自定义 Shape 和读取缓动名称的 TypeScript 调用方应处理这一情况。
+显式区间播放中，结束段未提供缓动时，继续使用当前时间所在段的缓动。
+
 完整实现建议见[自定义 Shape](../advanced/custom-shapes.md)。
 
 ## 当前限制

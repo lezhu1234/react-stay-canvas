@@ -118,7 +118,7 @@ export class Rectangle extends AnimatedShape {
     before: Rectangle,
     after: Rectangle,
     ratio: number,
-    transitionType: EasingFunction
+    transitionType: EasingFunction | undefined
   ): Rectangle {
     const obj = this.getIntermediateObj(before, after, ratio, transitionType)
     return new Rectangle(obj)

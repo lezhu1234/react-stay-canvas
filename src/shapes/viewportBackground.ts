@@ -31,7 +31,7 @@ export class ViewportBackground extends AnimatedShape {
     before: AnimatedShape,
     after: AnimatedShape,
     ratio: number,
-    transitionType: EasingFunction
+    transitionType: EasingFunction | undefined
   ): ViewportBackground {
     return new ViewportBackground(this.getIntermediateObj(before, after, ratio, transitionType))
   }

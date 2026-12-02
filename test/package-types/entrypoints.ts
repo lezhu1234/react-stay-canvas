@@ -59,3 +59,16 @@ function nativeChildCompatibility(main: StayAnimatedChild, worker: WorkerAnimate
 }
 void installation
 void nativeChildCompatibility
+
+function consumePublishedTransition(main: Rectangle, worker: WorkerRectangle) {
+  const mainEasing: NonNullable<Rectangle["transition"]["type"]> = main.transition.type ?? "linear"
+  const workerEasing: NonNullable<WorkerRectangle["transition"]["type"]> = worker.transition.type ?? "linear"
+  // @ts-expect-error The main entrypoint exposes the possibly undefined easing value.
+  const requiredMainEasing: typeof mainEasing = main.transition.type
+  // @ts-expect-error The worker entrypoint exposes the possibly undefined easing value.
+  const requiredWorkerEasing: typeof workerEasing = worker.transition.type
+  main.transition.type = undefined
+  worker.transition.type = undefined
+  return { mainEasing, workerEasing, requiredMainEasing, requiredWorkerEasing }
+}
+void consumePublishedTransition

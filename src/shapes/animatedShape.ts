@@ -22,7 +22,9 @@ export const DefaultStayShapeTransitionConfig: Required<StayShapeTransitionConfi
 }
 
 export abstract class AnimatedShape extends InstantShape {
-  transition: Required<StayShapeTransitionConfig>
+  transition: Omit<Required<StayShapeTransitionConfig>, "type"> & {
+    type: EasingFunction | undefined
+  }
 
   constructor(props: AnimatedShapeProps) {
     super(props)
@@ -40,7 +42,7 @@ export abstract class AnimatedShape extends InstantShape {
     before: number,
     after: number,
     ratio: number,
-    transitionType: EasingFunction
+    transitionType: EasingFunction | undefined
   ) {
     if (ratio === 0) {
       return before
@@ -55,7 +57,7 @@ export abstract class AnimatedShape extends InstantShape {
     before: any,
     after: any,
     ratio: number,
-    transitionType: EasingFunction
+    transitionType: EasingFunction | undefined
   ): any {
     let state: any = isBasicType(after) ? after : { ...after }
     if (typeof before === "number" && typeof after === "number") {
@@ -93,7 +95,7 @@ export abstract class AnimatedShape extends InstantShape {
     before: AnimatedShape,
     after: AnimatedShape,
     ratio: number,
-    transitionType: EasingFunction
+    transitionType: EasingFunction | undefined
   ) {
     const getTransObj = (shape: AnimatedShape) => {
       const transProps = ["strokeConfig", "fillConfig", ...shape.getTransProps()]
@@ -133,7 +135,7 @@ export abstract class AnimatedShape extends InstantShape {
     before: AnimatedShape,
     after: AnimatedShape,
     ratio: number,
-    transitionType: EasingFunction
+    transitionType: EasingFunction | undefined
   ): AnimatedShape
 
   _zeroShape(shapeFramesMap: Map<string, AnimatedShape[]>): AnimatedShape {

@@ -138,7 +138,7 @@ export class StayImage<Source extends StayImageSource = HTMLImageElement> extend
     before: StayImage<Source>,
     after: StayImage<Source>,
     ratio: number,
-    transitionType: EasingFunction
+    transitionType: EasingFunction | undefined
   ): StayImage<Source> {
     const obj = this.getIntermediateObj(before, after, ratio, transitionType)
     return new StayImage({

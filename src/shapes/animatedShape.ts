@@ -15,7 +15,7 @@ import { InstantShape, ZeroColor } from "./instantShape"
 //   update: { type: "easeInOutSine", durationMs: 300, delayMs: 0 },
 // }
 
-export const DefaultStayShapeTransitionConfig: Required<StayShapeTransitionConfig> = {
+export const DefaultStayShapeTransitionConfig: Required<StayShapeTransitionConfig> & { type: EasingFunction } = {
   type: "easeInOutSine",
   durationMs: 300,
   delayMs: 0,

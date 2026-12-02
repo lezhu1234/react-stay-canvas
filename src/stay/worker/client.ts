@@ -99,11 +99,12 @@ export class CanvasWorkerClient<Input, Notice> implements CanvasWorkerHandle<Inp
     this.#worker.addEventListener("error", this.#handleWorkerFailure)
     this.#worker.addEventListener("messageerror", this.#handleWorkerFailure)
 
+    const pressedInput = new PressedInputState()
     let nextSessionId = 1
     this.#inputAdapters.push(...views.map((view, index) => new DomInputAdapter(
       view.layers[view.layers.length - 1],
       options.passive,
-      new PressedInputState(),
+      pressedInput,
       (input) => {
         if (this.#destroying || this.#destroyed) return
         this.#onInput?.(input.originEvent)

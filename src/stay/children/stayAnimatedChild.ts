@@ -246,8 +246,8 @@ export class StayAnimatedChild<
 
       return beforeStateChanged() || afterStateChanged() || ratioChanged()
     }
-    const updateCurrentShape = (name: string, shape: T, frameBoundInfo: FrameBoundInfo<T>) => {
-      frameBoundInfo.shape = shape
+    const updateCurrentShape = (name: string, frameBoundInfo: FrameBoundInfo<T>) => {
+      const { shape } = frameBoundInfo
 
       shape.parent = this
 
@@ -265,79 +265,71 @@ export class StayAnimatedChild<
         this.updatedLayers.add(shape.layer)
       }
       currentFrameMapInfo.set(name, frameBoundInfo)
-      return shape
     }
 
     this.shapeFramesMap.forEach((slice, name) => {
-      const timeBound = this.getTimelineIndexBound(slice, time)
-      let beforeTime = timeBound.beforeTime
-      let afterTime = timeBound.afterTime
-      let beforeShape = slice[timeBound.beforeIndex]
-      let afterShape = slice[timeBound.afterIndex]
-      let transitionType = slice[timeBound.afterIndex].transition.type
-
-      if (bound) {
-        const _bound = bound as Required<ProgressBound>
-        const beforeBound = this.getTimelineIndexBound(slice, _bound.beforeMs)
-        beforeShape = this.getTimelineShapeByBound(slice, beforeBound)
-        beforeTime = _bound.beforeMs
-        const afterBound = this.getTimelineIndexBound(slice, _bound.afterMs)
-        afterShape = this.getTimelineShapeByBound(slice, afterBound)
-        afterTime = _bound.afterMs
-        const afterTransitionType = slice[afterBound.afterIndex].transition.type
-
-        if (afterTransitionType) {
-          transitionType = afterTransitionType
-        }
-      }
-
-      // An explicit bound declares its own interval, even while the cursor holds.
-      const holdsTimelineFrame = !bound && timeBound.beforeIndex === timeBound.afterIndex
-      const ratio = holdsTimelineFrame ? 0 : (time - beforeTime) / (afterTime - beforeTime + 1e-9)
-
-      const frameBoundInfo: FrameBoundInfo<T> = {
-        beforeTime,
-        afterTime,
-        beforeShape,
-        afterShape,
-        ratio,
-        shape: beforeShape,
-      }
-
-      if (beforeTime > afterTime) {
-        throw new Error("beforeTime must be less than afterTime")
-      }
-
-      if (time < beforeTime) {
-        throw new Error("time must be greater than beforeTime")
-      }
-
-      if (time > afterTime) {
-        throw new Error("time must be less than afterTime")
-      }
-
-      if (holdsTimelineFrame || beforeTime === afterTime) {
-        return updateCurrentShape(name, afterShape, frameBoundInfo)
-      }
-
-      if (time === beforeTime) {
-        return updateCurrentShape(name, beforeShape, frameBoundInfo)
-      }
-      if (time === afterTime) {
-        return updateCurrentShape(name, afterShape, frameBoundInfo)
-      }
-
-      const currentShape = afterShape.intermediateState(
-        beforeShape,
-        afterShape,
-        ratio,
-        transitionType
-      ) as T
-      return updateCurrentShape(name, currentShape, frameBoundInfo)
+      updateCurrentShape(name, this.sampleSliceFrame(slice, time, bound))
     })
 
     this.frameMapInfo = currentFrameMapInfo
     this.shapeMap = currentShapeMap
+  }
+
+  private resolveSliceInterval(slice: T[], time: number, bound?: ProgressBound) {
+    const { beforeIndex, afterIndex, beforeTime, afterTime } =
+      this.getTimelineIndexBound(slice, time)
+    const transitionType = slice[afterIndex].transition.type
+
+    if (!bound) {
+      return {
+        beforeTime,
+        afterTime,
+        beforeShape: slice[beforeIndex],
+        afterShape: slice[afterIndex],
+        transitionType,
+        holdsTimelineFrame: beforeIndex === afterIndex,
+      }
+    }
+
+    // An explicit bound declares its own interval, even while the cursor holds.
+    const beforeBound = this.getTimelineIndexBound(slice, bound.beforeMs)
+    const beforeShape = this.getTimelineShapeByBound(slice, beforeBound)
+    const afterBound = this.getTimelineIndexBound(slice, bound.afterMs)
+    const afterShape = this.getTimelineShapeByBound(slice, afterBound)
+    return {
+      beforeTime: bound.beforeMs,
+      afterTime: bound.afterMs,
+      beforeShape,
+      afterShape,
+      transitionType: slice[afterBound.afterIndex].transition.type || transitionType,
+      holdsTimelineFrame: false,
+    }
+  }
+
+  private sampleSliceFrame(slice: T[], time: number, bound?: ProgressBound): FrameBoundInfo<T> {
+    const { beforeTime, afterTime, beforeShape, afterShape, transitionType, holdsTimelineFrame } =
+      this.resolveSliceInterval(slice, time, bound)
+
+    if (beforeTime > afterTime) {
+      throw new Error("beforeTime must be less than afterTime")
+    }
+    if (time < beforeTime) {
+      throw new Error("time must be greater than beforeTime")
+    }
+    if (time > afterTime) {
+      throw new Error("time must be less than afterTime")
+    }
+
+    const ratio = holdsTimelineFrame ? 0 : (time - beforeTime) / (afterTime - beforeTime + 1e-9)
+    let shape: T
+    if (holdsTimelineFrame || beforeTime === afterTime || time === afterTime) {
+      shape = afterShape
+    } else if (time === beforeTime) {
+      shape = beforeShape
+    } else {
+      shape = afterShape.intermediateState(beforeShape, afterShape, ratio, transitionType) as T
+    }
+    return { beforeTime, afterTime, beforeShape, afterShape, ratio, shape }
   }
 
   /** @internal Projects a timeline and returns the matching restoration step. */

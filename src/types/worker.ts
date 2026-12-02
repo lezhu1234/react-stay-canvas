@@ -24,7 +24,9 @@ export type CanvasRuntimeTools = Omit<
 > & {
   progress(props: Pick<ProgressProps, "timeMs" | "bound">): DrawReturn
   captureRegion(props: RegionToTargetCanvasProps): Promise<Blob>
-  getSurfaceMetrics(): CanvasSurfaceMetrics
+  getSurfaceMetrics(view?: number): CanvasSurfaceMetrics
+  /** Coordinate and camera tools for a view. View 0 is the primary surface. */
+  getView(view: number): Pick<StayTools, "coordinates" | "viewport" | "changeCursor">
   registerEvent(definition: CanvasWorkerEventProps): void
   addEventListener(listener: CanvasWorkerListenerProps): void
   clearEventListeners(): void
@@ -91,9 +93,16 @@ export interface CanvasWorkerHandle<Input> {
   seek(props: Pick<ProgressProps, "timeMs" | "bound">): Promise<CanvasWorkerState>
   play(options: { toTimeMs: number; speed?: number; bound?: ProgressProps["bound"] }): Promise<CanvasWorkerState>
   pause(): Promise<CanvasWorkerState>
-  viewport(command: CanvasWorkerViewportCommand): Promise<Readonly<ViewportState>>
+  viewport(command: CanvasWorkerViewportCommand, view?: number): Promise<Readonly<ViewportState>>
   capture(options: CanvasWorkerCaptureOptions): Promise<Blob>
   destroy(): Promise<void>
+}
+
+export interface WorkerStayCanvasView {
+  /** A positioned host whose content size and client position define the view. */
+  readonly host: HTMLElement
+  readonly layers?: number
+  readonly viewport?: ViewportOptions
 }
 
 export interface WorkerStayCanvasProps<Input, Notice> {
@@ -105,6 +114,12 @@ export interface WorkerStayCanvasProps<Input, Notice> {
   readonly passive?: boolean
   readonly focusOnInit?: boolean
   readonly viewport?: ViewportOptions
+  /**
+   * Optional views appended after the primary layers. Nonnegative Shape layer
+   * indices are global. An omitted or negative index addresses the primary view.
+   * Keep this configuration stable. Host resizing is observed automatically.
+   */
+  readonly additionalViews?: readonly WorkerStayCanvasView[]
   readonly mounted?: (handle: CanvasWorkerHandle<Input>) => void | (() => void)
   readonly onNotice?: (notice: Notice) => void
   readonly onState?: (state: CanvasWorkerState) => void

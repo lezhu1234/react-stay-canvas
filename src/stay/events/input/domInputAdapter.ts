@@ -51,9 +51,10 @@ export class DomInputAdapter {
     private readonly target: HTMLCanvasElement,
     private readonly passive: boolean,
     private readonly pressedState: PressedInputState,
-    private readonly inputSink: EventInputSink
+    private readonly inputSink: EventInputSink,
+    allocateSessionId?: () => number
   ) {
-    this.pointerSession = new PointerSession(target, pressedState, inputSink)
+    this.pointerSession = new PointerSession(target, pressedState, inputSink, allocateSessionId)
   }
 
   bind() {

@@ -12,6 +12,7 @@ import type {
 import { receiveCanvasInput } from "../events/input/forwardedInput"
 import { renderRegionToSurface } from "../rendering/regionCapture"
 import Stay from "../stay"
+import { createViewTools } from "../stayTools"
 import { WorkerInputDispatcher } from "./inputDispatcher"
 import { WorkerPlayback } from "./playback"
 import {
@@ -41,7 +42,7 @@ type WorkerStay = Stay<string, unknown, CanvasWorkerOrigin>
 export class CanvasWorkerRuntime<Input, Notice> {
   #stay?: WorkerStay
   #canvas?: CanvasRuntimeTools
-  #input?: WorkerInputDispatcher
+  #inputs: WorkerInputDispatcher[] = []
   #playback?: WorkerPlayback
   #activeRun?: ActiveRun
   #latestRunId?: number
@@ -72,38 +73,53 @@ export class CanvasWorkerRuntime<Input, Notice> {
 
   async #handle(request: CanvasWorkerRequest<Input>) {
     if (this.#closed) throw new Error("Canvas was destroyed")
-    if (request.type === "init") return this.#initialize(request)
-    if (request.type === "run") return this.#run(request.id, request.input)
-    if (request.type === "cancel") {
-      if (this.#activeRun?.id === request.id) this.#activeRun.controller.abort()
-      if (this.#latestRunId === request.id) this.#latestRunId = undefined
-      return
+    switch (request.type) {
+      case "init": return this.#initialize(request)
+      case "run": return this.#run(request.id, request.input)
+      case "cancel": return this.#cancel(request.id)
+      case "dispose": return this.#dispose()
+      case "input": return this.#handleInput(request)
+      case "surface": {
+        const stay = this.#requireStay()
+        stay.root.resizeFromSurfaceMetrics(request.metrics, request.view)
+        stay.width = stay.root.width
+        stay.height = stay.root.height
+        return
+      }
+      default: return this.#handleCommand(request)
     }
-    if (request.type === "dispose") return this.#dispose()
+  }
 
+  #cancel(id: number) {
+    if (this.#activeRun?.id === id) this.#activeRun.controller.abort()
+    if (this.#latestRunId === id) this.#latestRunId = undefined
+  }
+
+  #handleInput(request: Extract<CanvasWorkerRequest<Input>, { type: "input" }>) {
+    const stay = this.#requireStay()
+    stay.root.updateSurfaceMetrics(request.metrics, request.view)
+    stay.width = stay.root.width
+    stay.height = stay.root.height
+    const input = receiveCanvasInput(request.input)
+    this.#inputs[request.view ?? 0].handleInput(
+      request.view === undefined ? input : { ...input, view: request.view }
+    )
+  }
+
+  #handleCommand(request: Extract<CanvasWorkerRequest<Input>, {
+    type: "trigger" | "seek" | "play" | "pause" | "viewport" | "capture"
+  }>) {
     const stay = this.#requireStay()
     switch (request.type) {
       case "trigger":
         stay.tools.triggerAction({ type: request.name, bubbles: false, cancelable: false,
           defaultPrevented: false }, { [request.name]: { info: {} } }, request.payload)
         return
-      case "input":
-        stay.root.updateSurfaceMetrics(request.metrics)
-        stay.width = stay.root.width
-        stay.height = stay.root.height
-        this.#input!.handleInput(receiveCanvasInput(request.input))
-        return
-      case "surface":
-        stay.root.resizeFromSurfaceMetrics(request.metrics)
-        stay.width = stay.root.width
-        stay.height = stay.root.height
-        stay.forceUpdateAllLayers()
-        return
       case "seek": return this.#playback!.seek(request.props)
       case "play": return this.#playback!.play(request.options)
       case "pause": return this.#playback!.pause()
       case "viewport": {
-        const viewport = this.#changeViewport(request.command)
+        const viewport = this.#changeViewport(request.command, request.view)
         this.#publishState(this.#playback!.state())
         return viewport
       }
@@ -123,20 +139,39 @@ export class CanvasWorkerRuntime<Input, Notice> {
 
   #initialize(request: Extract<CanvasWorkerRequest<Input>, { type: "init" }>) {
     if (this.#stay) throw new Error("Canvas is already initialized")
+    const additionalViews = request.additionalViews ?? []
+    const views = [request, ...additionalViews]
     const configs = this.installation.layers
       ? [...this.installation.layers]
-      : request.layers.map(() => ({ backend: "canvas2d" as const }))
-    const canvas = Canvas.createOffscreen(request.layers, configs, request.metrics, {
-      setCursor: (cursor) => this.scope.postMessage({ type: "cursor", cursor }),
+      : views.flatMap(({ layers }) => layers.map(() => ({ backend: "canvas2d" as const })))
+    const cursorOptions = (view: number) => ({
+      setCursor: (cursor: string) => this.scope.postMessage({
+        type: "cursor", cursor, ...(view === 0 ? {} : { view }),
+      }),
     })
+    const canvas = Canvas.createOffscreen(
+      request.layers, configs, request.metrics, cursorOptions(0),
+      additionalViews.map(({ layers, metrics }, index) => ({
+        surfaces: layers, metrics, options: cursorOptions(index + 1),
+      }))
+    )
     try {
       const stay = new Stay<string, unknown, CanvasWorkerOrigin>(
         canvas, true, request.viewport, undefined, {
           createInputDispatcher: (_root, _passive, runtime) => {
-            this.#input = new WorkerInputDispatcher(runtime, (reason) =>
-              this.scope.postMessage({ type: "cancel-pointer", reason }))
-            return this.#input
+            this.#inputs = views.map((_, view) =>
+              new WorkerInputDispatcher(runtime, (reason) => this.scope.postMessage({
+                type: "cancel-pointer", reason, ...(view === 0 ? {} : { view }),
+              }))
+            )
+            return {
+              initEvents: () => {},
+              cancelPointerSession: (reason) =>
+                this.#inputs.forEach((input) => input.cancelPointerSession(reason)),
+              destroy: () => this.#inputs.forEach((input) => input.destroy()),
+            }
           },
+          additionalViewports: additionalViews.map((view) => view.viewport),
           beforeFrame: () => this.#playback?.advance(),
           resetPlayback: () => this.#playback?.reset(),
         }
@@ -174,7 +209,11 @@ export class CanvasWorkerRuntime<Input, Notice> {
         })
         return surface.convertToBlob({ type: "image/png" })
       },
-      getSurfaceMetrics: () => stay.root.getSurfaceMetrics(),
+      getSurfaceMetrics: (view) => stay.root.getSurfaceMetrics(view),
+      getView: (view) => ({
+        ...createViewTools(stay.root, stay.coordinatesForView(view), view),
+        changeCursor: (cursor) => stay.root.setCursor(cursor, view),
+      }),
       registerEvent: (definition) => stay.registerEvent(definition),
       addEventListener: (listener) => stay.addEventListener({
         ...listener,
@@ -219,13 +258,13 @@ export class CanvasWorkerRuntime<Input, Notice> {
     }
   }
 
-  #changeViewport(command: CanvasWorkerViewportCommand): Readonly<ViewportState> {
-    const viewport = this.#requireStay().tools.viewport
+  #changeViewport(command: CanvasWorkerViewportCommand, view = 0): Readonly<ViewportState> {
+    const { viewport, coordinates } = this.#canvas!.getView(view)
     switch (command.kind) {
       case "get": return viewport.get()
       case "panBy": return viewport.panBy(command.movement)
       case "zoomBy": return viewport.zoomBy(command.factor,
-        command.viewAnchor ? this.#requireStay().tools.coordinates.viewToContent(command.viewAnchor) : command.anchor)
+        command.viewAnchor ? coordinates.viewToContent(command.viewAnchor) : command.anchor)
       case "fit": return viewport.fit(command.bounds, { padding: command.padding })
       case "restore": return viewport.restore(command.state)
       case "reset": return viewport.reset()
@@ -262,7 +301,7 @@ export class CanvasWorkerRuntime<Input, Notice> {
         this.#stay = undefined
         this.#canvas = undefined
         this.#playback = undefined
-        this.#input = undefined
+        this.#inputs = []
         this.#setupCleanup = undefined
         this.#activeRun = undefined
       }

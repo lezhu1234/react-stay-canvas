@@ -17,17 +17,23 @@ type PendingCanvasWorkerRequest<Input> = Extract<
   { id: number }
 >
 
+type CanvasWorkerReply = Extract<CanvasWorkerResponse, { type: "result" | "error" }>
+
 interface PendingRequest {
   resolve(value: unknown): void
   reject(error: unknown): void
 }
 
-export interface CanvasWorkerClientOptions<Notice> {
-  readonly worker: Worker
+interface CanvasWorkerClientView {
   readonly layers: HTMLCanvasElement[]
   readonly offscreenLayers: OffscreenCanvas[]
   readonly metrics: () => CanvasSurfaceMetrics
   readonly viewport?: ViewportOptions
+}
+
+export interface CanvasWorkerClientOptions<Notice> extends CanvasWorkerClientView {
+  readonly worker: Worker
+  readonly additionalViews?: readonly CanvasWorkerClientView[]
   readonly passive: boolean
   readonly onInput?: (event: Event) => void
   readonly onNotice?: (notice: Notice) => void
@@ -62,14 +68,13 @@ export class CanvasWorkerClient<Input, Notice> implements CanvasWorkerHandle<Inp
   readonly ready: Promise<void>
 
   readonly #worker: Worker
-  readonly #layers: HTMLCanvasElement[]
-  readonly #metrics: () => CanvasSurfaceMetrics
+  #views: readonly CanvasWorkerClientView[]
+  readonly #inputAdapters: DomInputAdapter[] = []
   readonly #onInput?: (event: Event) => void
   readonly #onNotice?: (notice: Notice) => void
   readonly #onState?: (state: CanvasWorkerState) => void
   readonly #onError?: (error: Error) => void
   readonly #pending = new Map<number, PendingRequest>()
-  #inputAdapter?: DomInputAdapter
   #nextRequestId = 1
   #currentRunId?: number
   #destroying = false
@@ -77,16 +82,17 @@ export class CanvasWorkerClient<Input, Notice> implements CanvasWorkerHandle<Inp
   #destroyPromise?: Promise<void>
 
   constructor(options: CanvasWorkerClientOptions<Notice>) {
-    if (options.layers.length < 1) {
-      throw new Error("Canvas worker must have at least one layer")
+    const views = [options, ...(options.additionalViews ?? [])]
+    for (const view of views) {
+      if (view.layers.length < 1) {
+        throw new Error("Canvas worker must have at least one layer")
+      }
+      if (view.offscreenLayers.length !== view.layers.length) {
+        throw new Error("Canvas worker DOM and OffscreenCanvas layer counts must match")
+      }
     }
-    if (options.offscreenLayers.length !== options.layers.length) {
-      throw new Error("Canvas worker DOM and OffscreenCanvas layer counts must match")
-    }
-
     this.#worker = options.worker
-    this.#layers = [...options.layers]
-    this.#metrics = options.metrics
+    this.#views = views
     this.#onInput = options.onInput
     this.#onNotice = options.onNotice
     this.#onState = options.onState
@@ -95,30 +101,38 @@ export class CanvasWorkerClient<Input, Notice> implements CanvasWorkerHandle<Inp
     this.#worker.addEventListener("error", this.#handleWorkerFailure)
     this.#worker.addEventListener("messageerror", this.#handleWorkerFailure)
 
-    const topLayer = this.#layers[this.#layers.length - 1]
-    this.#inputAdapter = new DomInputAdapter(
-      topLayer,
+    const pressedInput = new PressedInputState()
+    let nextSessionId = 1
+    this.#inputAdapters.push(...views.map((view, index) => new DomInputAdapter(
+      view.layers[view.layers.length - 1],
       options.passive,
-      new PressedInputState(),
+      pressedInput,
       (input) => {
         if (this.#destroying || this.#destroyed) return
         this.#onInput?.(input.originEvent)
         this.#notify({
           type: "input",
           input: forwardCanvasInput(input),
-          metrics: this.#metrics(),
+          metrics: view.metrics(),
+          ...(views.length === 1 ? {} : { view: index }),
         })
-      }
-    )
+      },
+      () => nextSessionId++
+    )))
 
     const initId = this.#takeRequestId()
     this.ready = this.#request<void>({
       type: "init",
       id: initId,
       layers: options.offscreenLayers,
-      metrics: this.#metrics(),
+      metrics: options.metrics(),
       viewport: options.viewport,
-    }, options.offscreenLayers as Transferable[]).catch((error) => {
+      ...(views.length === 1 ? {} : {
+        additionalViews: views.slice(1).map(({ offscreenLayers, metrics, viewport }) => ({
+          layers: offscreenLayers, metrics: metrics(), viewport,
+        })),
+      }),
+    }, views.flatMap((view) => view.offscreenLayers) as Transferable[]).catch((error) => {
       const normalized = error instanceof Error ? error : new Error(String(error))
       if (!this.#destroyed) {
         this.#onError?.(normalized)
@@ -126,7 +140,7 @@ export class CanvasWorkerClient<Input, Notice> implements CanvasWorkerHandle<Inp
       }
       throw normalized
     })
-    this.#inputAdapter.bind()
+    this.#inputAdapters.forEach((adapter) => adapter.bind())
   }
 
   async run(
@@ -195,13 +209,15 @@ export class CanvasWorkerClient<Input, Notice> implements CanvasWorkerHandle<Inp
   }
 
   async viewport(
-    command: CanvasWorkerViewportCommand
+    command: CanvasWorkerViewportCommand,
+    view?: number
   ): Promise<Readonly<ViewportState>> {
     await this.ready
     return this.#request<Readonly<ViewportState>>({
       type: "viewport",
       id: this.#takeRequestId(),
       command,
+      ...(view === undefined ? {} : { view }),
     })
   }
 
@@ -214,14 +230,18 @@ export class CanvasWorkerClient<Input, Notice> implements CanvasWorkerHandle<Inp
     })
   }
 
-  notifySurface(metrics = this.#metrics()) {
+  notifySurface(metrics?: CanvasSurfaceMetrics, view?: number) {
     if (this.#destroying || this.#destroyed) return
-    this.#notify({ type: "surface", metrics })
+    this.#notify({
+      type: "surface",
+      metrics: metrics ?? this.#views[view ?? 0].metrics(),
+      ...(view === undefined ? {} : { view }),
+    })
   }
 
-  cancelPointerSession(reason: PointerSessionCancelReason) {
+  cancelPointerSession(reason: PointerSessionCancelReason, view = 0) {
     if (this.#destroying || this.#destroyed) return
-    this.#inputAdapter?.cancelPointerSession(reason)
+    this.#inputAdapters[view]?.cancelPointerSession(reason)
   }
 
   destroy(): Promise<void> {
@@ -288,43 +308,45 @@ export class CanvasWorkerClient<Input, Notice> implements CanvasWorkerHandle<Inp
 
   #handleMessage = (event: MessageEvent<CanvasWorkerResponse<Notice>>) => {
     const response = event.data
+    // A dispose reply still settles its request while notifications are suppressed.
+    if (response.type === "result" || response.type === "error") {
+      this.#settleResponse(response)
+      return
+    }
+    this.#dispatchNotification(response)
+  }
+
+  #dispatchNotification(response: Exclude<CanvasWorkerResponse<Notice>, CanvasWorkerReply>) {
+    if (this.#destroying || this.#destroyed) return
     switch (response.type) {
-      case "result": {
-        const pending = this.#pending.get(response.id)
-        if (!pending) return
-        this.#pending.delete(response.id)
-        pending.resolve(response.value)
-        return
-      }
-      case "error": {
-        const error = responseError(response.error)
-        if (response.id === undefined) {
-          this.#onError?.(error)
-          return
-        }
-        const pending = this.#pending.get(response.id)
-        if (!pending) return
-        this.#pending.delete(response.id)
-        pending.reject(error)
-        return
-      }
       case "notice":
-        if (this.#destroying || this.#destroyed) return
         this.#onNotice?.(response.notice)
         return
       case "state":
-        if (this.#destroying || this.#destroyed) return
         this.#onState?.(response.state)
         return
-      case "cursor":
-        if (this.#destroying || this.#destroyed) return
-        this.#layers[this.#layers.length - 1].style.cursor = response.cursor
+      case "cursor": {
+        const { layers } = this.#views[response.view ?? 0]
+        layers[layers.length - 1].style.cursor = response.cursor
         return
+      }
       case "cancel-pointer":
-        if (this.#destroying || this.#destroyed) return
-        this.cancelPointerSession(response.reason)
+        this.cancelPointerSession(response.reason, response.view)
         return
     }
+  }
+
+  #settleResponse(response: CanvasWorkerReply) {
+    const { id } = response
+    if (id === undefined) {
+      if (response.type === "error") this.#onError?.(responseError(response.error))
+      return
+    }
+    const pending = this.#pending.get(id)
+    if (!pending) return
+    this.#pending.delete(id)
+    if (response.type === "result") pending.resolve(response.value)
+    else pending.reject(responseError(response.error))
   }
 
   #handleWorkerFailure = (event: ErrorEvent | MessageEvent) => {
@@ -338,15 +360,14 @@ export class CanvasWorkerClient<Input, Notice> implements CanvasWorkerHandle<Inp
     if (this.#destroyed) return
     this.#destroying = true
     this.#destroyed = true
-    this.#inputAdapter?.destroy()
-    this.#inputAdapter = undefined
+    this.#inputAdapters.splice(0).forEach((adapter) => adapter.destroy())
     this.#worker.removeEventListener("message", this.#handleMessage)
     this.#worker.removeEventListener("error", this.#handleWorkerFailure)
     this.#worker.removeEventListener("messageerror", this.#handleWorkerFailure)
     this.#pending.forEach(({ reject }) => reject(error))
     this.#pending.clear()
     this.#worker.terminate()
-    this.#layers.length = 0
+    this.#views = []
   }
 }
 

@@ -36,6 +36,14 @@ function sampleOf(event: MouseEvent): PointerSample {
   return { clientX: event.clientX, clientY: event.clientY }
 }
 
+function snapshotPointerSamples(current: PointerSample, session?: ActivePointerSession) {
+  return {
+    start: session?.startSample ?? current,
+    previous: session?.lastSample ?? current,
+    current,
+  }
+}
+
 function isPrimaryPointer(event: PointerSourceEvent): boolean {
   return !("isPrimary" in event) || event.isPrimary
 }
@@ -49,7 +57,8 @@ export class PointerSession {
   constructor(
     private readonly target: HTMLCanvasElement,
     private readonly pressedState: PressedInputState,
-    private readonly inputSink: EventInputSink
+    private readonly inputSink: EventInputSink,
+    private readonly allocateSessionId = () => this.nextSessionId++
   ) {}
 
   pointerDown(event: PointerEvent) {
@@ -247,7 +256,7 @@ export class PointerSession {
   private start(event: PointerSourceEvent) {
     this.pendingCompatibilityMouseUp = undefined
     const ref: PointerSessionRef = {
-      id: this.nextSessionId++,
+      id: this.allocateSessionId(),
       startedAt: Date.now(),
       pointerId: pointerIdOf(event),
       pointerType: pointerTypeOf(event),
@@ -295,11 +304,7 @@ export class PointerSession {
         originEvent,
         pressedKeys: this.pressedState.snapshot(),
         pointerSample: current,
-        pointerSamples: {
-          start: session.startSample,
-          previous: session.lastSample,
-          current,
-        },
+        pointerSamples: snapshotPointerSamples(current, session),
         pointerSession: session.ref,
         rawAction: terminal.rawTrigger
           ? { trigger: terminal.rawTrigger }
@@ -319,19 +324,13 @@ export class PointerSession {
     transition?: { phase: "start" | "continue" }
   ) {
     const current = originEvent instanceof MouseEvent ? sampleOf(originEvent) : undefined
-    const previous = session?.lastSample ?? current
-    if (session && current && transition) session.lastSample = current
+    const pointerSamples = current && snapshotPointerSamples(current, session)
+    if (session && pointerSamples && transition) session.lastSample = pointerSamples.current
     this.inputSink({
       originEvent,
       pressedKeys: this.pressedState.snapshot(),
       pointerSample: current,
-      pointerSamples: current && previous
-        ? {
-            start: session?.startSample ?? current,
-            previous,
-            current,
-          }
-        : undefined,
+      pointerSamples,
       pointerSession: session?.ref,
       rawAction: { trigger },
       sessionTransition: transition && session

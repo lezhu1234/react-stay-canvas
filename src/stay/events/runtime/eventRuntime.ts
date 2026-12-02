@@ -16,6 +16,7 @@ import type {
 } from "../contracts"
 import {
   describeEventDefinition,
+  type EventDefinitionRole,
   type EventDefinitionScope,
 } from "../gesturePhases"
 import { EventRegistry, type RegisteredEvent } from "./eventRegistry"
@@ -26,6 +27,7 @@ type Store = Map<string, any>
 type EventRuntimeContext<EventName extends string, Origin> = {
   canvas: Canvas
   coordinates: CoordinateSystem
+  coordinatesForView?: (view: number) => CoordinateSystem
   store: Store
   stateStore: Store
   getState: () => string
@@ -35,6 +37,15 @@ type EventRuntimeContext<EventName extends string, Origin> = {
 type PointerMappingContext = {
   frame: CoordinateFrame
   metrics: SurfaceMetrics
+  coordinates: CoordinateSystem
+}
+
+const CLICK_MAX_DURATION_MS = 500
+const DRAG_START_DISTANCE = 10
+
+function pointerTravel(coordinates: PointerCoordinates): number {
+  const { x, y } = coordinates.viewOffsetFromStart
+  return Math.hypot(x, y)
 }
 
 export class EventRuntime<EventName extends string, Origin = Event> {
@@ -124,58 +135,59 @@ export class EventRuntime<EventName extends string, Origin = Event> {
     coordinates?: PointerCoordinates
   ) {
     const { definition, role, scope } = registered
-    const rawTrigger = input.rawAction?.trigger
-    const transition = input.sessionTransition
-    const sessionId = input.pointerSession?.id
-
-    if (role.kind === "ordinary") return rawTrigger === definition.trigger
-
+    const matchesTrigger = input.rawAction?.trigger === definition.trigger
+    if (role.kind === "ordinary") return matchesTrigger
     if (role.kind === "click-terminal") {
-      if (
-        rawTrigger !== definition.trigger ||
-        transition?.phase !== "end" ||
-        transition.outcome !== "released"
-      ) {
-        return false
-      }
-      return sessionId !== undefined &&
-        input.pointerSession !== undefined &&
-        coordinates !== undefined &&
-        Date.now() - input.pointerSession.startedAt < 500 &&
-        Math.hypot(
-          coordinates.viewOffsetFromStart.x,
-          coordinates.viewOffsetFromStart.y
-        ) < 10 &&
-        !this.activatedDragSessions.has(sessionId)
+      return matchesTrigger && this.isClickRelease(input, coordinates)
     }
-
     if (role.phase === "start") {
-      return rawTrigger === definition.trigger && transition?.phase === "start"
+      return matchesTrigger && input.sessionTransition?.phase === "start"
     }
-
-    if (!transition || sessionId === undefined || !this.scopeAccepts(scope, sessionId)) {
-      return false
-    }
-
-    if (role.phase === "continue") {
-      if (rawTrigger !== definition.trigger || transition.phase !== "continue") return false
-      if (role.family !== "drag") return true
-      if (this.activatedDragSessions.has(sessionId)) return true
-      if (!coordinates) return false
-      const activated = Math.hypot(
-        coordinates.viewOffsetFromStart.x,
-        coordinates.viewOffsetFromStart.y
-      ) >= 10
-      if (activated) this.activatedDragSessions.add(sessionId)
-      return activated
-    }
-
-    if (transition.phase !== "end" && transition.phase !== "cancel") return false
-    return scope.kind === "pointer-session" || transition.phase === "end"
+    return this.shouldUpdateGesture(role, scope, matchesTrigger, input, coordinates)
   }
 
-  private scopeAccepts(scope: EventDefinitionScope, sessionId: number) {
-    return scope.kind === "persistent" || scope.sessionId === sessionId
+  private isClickRelease(input: EventInput<Origin>, coordinates?: PointerCoordinates) {
+    const { pointerSession, sessionTransition } = input
+    if (
+      sessionTransition?.phase !== "end" || sessionTransition.outcome !== "released" ||
+      pointerSession?.id === undefined || !coordinates
+    ) {
+      return false
+    }
+    return Date.now() - pointerSession.startedAt < CLICK_MAX_DURATION_MS &&
+      pointerTravel(coordinates) < DRAG_START_DISTANCE &&
+      !this.activatedDragSessions.has(pointerSession.id)
+  }
+
+  private shouldUpdateGesture(
+    role: Extract<EventDefinitionRole, { kind: "gesture" }>,
+    scope: EventDefinitionScope,
+    matchesTrigger: boolean,
+    input: EventInput<Origin>,
+    coordinates?: PointerCoordinates
+  ) {
+    const transition = input.sessionTransition
+    const sessionId = input.pointerSession?.id
+    if (!transition || !this.scopeAccepts(scope, sessionId)) return false
+    if (role.phase === "continue") {
+      return matchesTrigger && transition.phase === "continue" &&
+        (role.family !== "drag" || this.activateDrag(sessionId, coordinates))
+    }
+    return transition.phase === "end" ||
+      (transition.phase === "cancel" && scope.kind === "pointer-session")
+  }
+
+  private activateDrag(sessionId: number, coordinates?: PointerCoordinates) {
+    if (this.activatedDragSessions.has(sessionId)) return true
+    if (!coordinates) return false
+    const reachedStartDistance = pointerTravel(coordinates) >= DRAG_START_DISTANCE
+    if (reachedStartDistance) this.activatedDragSessions.add(sessionId)
+    return reachedStartDistance
+  }
+
+  private scopeAccepts(scope: EventDefinitionScope, sessionId: number | undefined): sessionId is number {
+    return sessionId !== undefined &&
+      (scope.kind === "persistent" || scope.sessionId === sessionId)
   }
 
   private createActionEvent(
@@ -201,6 +213,22 @@ export class EventRuntime<EventName extends string, Origin = Event> {
       actionEvent.movement = { ...coordinates.viewMovement }
     }
 
+    if (input.view !== undefined) actionEvent.view = input.view
+    this.recordPointerSession(actionEvent, input)
+
+    if (event.trigger === "wheel" && source.kind === "wheel") {
+      actionEvent.deltaX = source.deltaX
+      actionEvent.deltaY = source.deltaY
+      actionEvent.deltaZ = source.deltaZ
+    }
+
+    return actionEvent
+  }
+
+  private recordPointerSession(
+    actionEvent: NormalizedActionEvent<EventName>,
+    input: EventInput<Origin>
+  ) {
     const session = input.pointerSession
     if (session) {
       actionEvent.pointerId = session.pointerId
@@ -212,14 +240,6 @@ export class EventRuntime<EventName extends string, Origin = Event> {
     } else if (input.sessionTransition) {
       actionEvent.cancelled = false
     }
-
-    if (event.trigger === "wheel" && source.kind === "wheel") {
-      actionEvent.deltaX = source.deltaX
-      actionEvent.deltaY = source.deltaY
-      actionEvent.deltaZ = source.deltaZ
-    }
-
-    return actionEvent
   }
 
   private pointerCoordinates(input: EventInput<Origin>): {
@@ -239,12 +259,11 @@ export class EventRuntime<EventName extends string, Origin = Event> {
     }
     const mappingContext = this.pointerMappingContext(input)
     this.rememberPointerMappingContext(input, mappingContext)
+    const coordinates = mappingContext.coordinates.mapPointer(
+      samples, mappingContext.metrics, mappingContext.frame
+    )
     return {
-      coordinates: this.context.coordinates.mapPointer(
-        samples,
-        mappingContext.metrics,
-        mappingContext.frame
-      ),
+      coordinates: input.view === undefined ? coordinates : { ...coordinates, viewIndex: input.view },
       frame: mappingContext.frame,
     }
   }
@@ -260,11 +279,11 @@ export class EventRuntime<EventName extends string, Origin = Event> {
       if (remembered) return remembered
     }
 
-    const metrics = this.context.canvas.getSurfaceMetrics()
-    return {
-      metrics,
-      frame: this.context.coordinates.getFrame(metrics),
-    }
+    const metrics = this.context.canvas.getSurfaceMetrics(input.view)
+    const coordinates = input.view === undefined
+      ? this.context.coordinates
+      : this.context.coordinatesForView!(input.view)
+    return { metrics, coordinates, frame: coordinates.getFrame(metrics) }
   }
 
   private rememberPointerMappingContext(

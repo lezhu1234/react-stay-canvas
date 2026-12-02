@@ -1,6 +1,16 @@
 import type { ActionEvent } from "../../../types/events"
 import type { NormalizedActionEvent } from "../contracts"
 
+const optionalScalars = [
+  "x", "y", "view", "key", "deltaX", "deltaY", "deltaZ",
+  "pointerId", "pointerType", "cancelled", "cancelReason",
+] as const satisfies readonly (keyof NormalizedActionEvent<string>)[]
+
+function copyDefined<T, Key extends keyof T>(target: T, source: T, key: Key) {
+  const value = source[key]
+  if (value !== undefined) target[key] = value
+}
+
 export function createActionEventEnvelope<EventName extends string>(
   source: NormalizedActionEvent<EventName>,
   eventName: EventName
@@ -12,17 +22,8 @@ export function createActionEventEnvelope<EventName extends string>(
     isMouseEvent: source.isMouseEvent,
   }
 
-  if (source.x !== undefined) envelope.x = source.x
-  if (source.y !== undefined) envelope.y = source.y
+  for (const field of optionalScalars) copyDefined(envelope, source, field)
   if (source.point) envelope.point = { ...source.point }
   if (source.movement) envelope.movement = { ...source.movement }
-  if (source.key !== undefined) envelope.key = source.key
-  if (source.deltaX !== undefined) envelope.deltaX = source.deltaX
-  if (source.deltaY !== undefined) envelope.deltaY = source.deltaY
-  if (source.deltaZ !== undefined) envelope.deltaZ = source.deltaZ
-  if (source.pointerId !== undefined) envelope.pointerId = source.pointerId
-  if (source.pointerType !== undefined) envelope.pointerType = source.pointerType
-  if (source.cancelled !== undefined) envelope.cancelled = source.cancelled
-  if (source.cancelReason !== undefined) envelope.cancelReason = source.cancelReason
   return envelope
 }

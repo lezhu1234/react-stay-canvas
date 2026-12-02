@@ -7,7 +7,7 @@ import type {
 } from "./types/canvas"
 import type { ViewPoint } from "./types/coordinates"
 import type { Rect } from "./types/geometry"
-import type { SurfaceMetrics } from "./stay/coordinates/coordinateSystem"
+import { clientToView, type SurfaceMetrics } from "./stay/coordinates/coordinateSystem"
 import { clearUnownedCanvas2DContext } from "./stay/rendering/canvas2DLayerRuntime"
 import {
   createLayerRuntime,
@@ -17,17 +17,23 @@ import {
 import {
   createDOMSurfacePlatform,
   createOffscreenSurfacePlatform,
+  type CanvasLayerSurface,
   type CanvasSurfacePlatform,
 } from "./stay/rendering/layerSurface"
+import { parseLayer } from "./utils/stage"
 import type { Mesh } from "./stay/webgl2/mesh"
 
 type CanvasRenderContext = DrawCanvasContext | WebGL2RenderingContext
 
-interface OffscreenCanvasInitialization {
+interface OffscreenView {
   readonly surfaces: OffscreenCanvas[]
-  readonly layerConfigs: OffscreenCanvasLayerConfig[]
   readonly metrics: CanvasSurfaceMetrics
   readonly options?: OffscreenCanvasSurfaceOptions
+}
+
+interface OffscreenCanvasInitialization extends OffscreenView {
+  readonly layerConfigs: OffscreenCanvasLayerConfig[]
+  readonly additionalViews?: readonly OffscreenView[]
 }
 
 export class Canvas {
@@ -36,7 +42,9 @@ export class Canvas {
   status: string
   width: number
   bound: Rect
-  private readonly surfacePlatform: CanvasSurfacePlatform
+  private readonly surfacePlatforms: readonly CanvasSurfacePlatform[]
+  private readonly layerViews: readonly number[]
+  private readonly surfaces: readonly CanvasLayerSurface[]
   private readonly layerRuntimes: LayerRuntime[]
   private layerInvalidationListener?: (layerIndex: number) => void
 
@@ -54,56 +62,50 @@ export class Canvas {
     domWidth?: number,
     domHeight?: number
   ) {
-    const domLayers = Array.isArray(layersOrInitialization) ? layersOrInitialization : undefined
-    const offscreen = !Array.isArray(layersOrInitialization)
-      ? layersOrInitialization
-      : undefined
-    const surfacePlatform = offscreen
-      ? createOffscreenSurfacePlatform(
-        offscreen.surfaces,
-        offscreen.metrics,
-        offscreen.options
+    let layerConfigs: readonly (CanvasLayerConfig | OffscreenCanvasLayerConfig)[]
+    let createRuntime: (surface: CanvasLayerSurface, index: number) => LayerRuntime
+    const invalidate = (index: number) => this.layerInvalidationListener?.(index)
+    if (Array.isArray(layersOrInitialization)) {
+      this.surfacePlatforms = [createDOMSurfacePlatform(layersOrInitialization)]
+      const domConfigs = domLayerConfigs ?? []
+      layerConfigs = domConfigs
+      this.width = domWidth ?? 0
+      this.height = domHeight ?? 0
+      createRuntime = (_, index) => createLayerRuntime(
+        layersOrInitialization[index], domConfigs[index], index, () => invalidate(index)
       )
-      : createDOMSurfacePlatform(domLayers!)
-    const layerConfigs = offscreen?.layerConfigs ?? domLayerConfigs ?? []
-    const width = offscreen?.metrics.logicalWidth ?? domWidth ?? 0
-    const height = offscreen?.metrics.logicalHeight ?? domHeight ?? 0
+    } else {
+      const { additionalViews = [], metrics, layerConfigs: offscreenConfigs } = layersOrInitialization
+      const views = [layersOrInitialization, ...additionalViews]
+      this.surfacePlatforms = views.map(({ surfaces, metrics: viewMetrics, options }) =>
+        createOffscreenSurfacePlatform(surfaces, viewMetrics, options)
+      )
+      layerConfigs = offscreenConfigs
+      this.width = metrics.logicalWidth
+      this.height = metrics.logicalHeight
+      createRuntime = (surface, index) => createOffscreenLayerRuntime(
+        surface as OffscreenCanvas, offscreenConfigs[index], index, () => invalidate(index)
+      )
+    }
+    this.surfaces = this.surfacePlatforms.flatMap((platform) => platform.surfaces)
+    this.layerViews = this.surfacePlatforms.flatMap((platform, view) => platform.surfaces.map(() => view))
 
-    if (surfacePlatform.surfaces.length < 1) {
+    if (this.surfacePlatforms.some((platform) => platform.surfaces.length === 0)) {
       throw new Error("Canvas must have at least one layer")
     }
-    if (layerConfigs.length !== surfacePlatform.surfaces.length) {
+    if (layerConfigs.length !== this.surfaces.length) {
       throw new Error("Canvas layer configuration count must match its elements")
     }
-    this.surfacePlatform = surfacePlatform
     const layerRuntimes: LayerRuntime[] = []
     try {
-      if (offscreen) {
-        offscreen.surfaces.forEach((surface, index) => {
-          layerRuntimes.push(createOffscreenLayerRuntime(
-            surface,
-            offscreen.layerConfigs[index],
-            index,
-            () => this.layerInvalidationListener?.(index)
-          ))
-        })
-      } else {
-        domLayers!.forEach((layer, index) => {
-          layerRuntimes.push(createLayerRuntime(
-            layer,
-            layerConfigs[index] as CanvasLayerConfig,
-            index,
-            () => this.layerInvalidationListener?.(index)
-          ))
-        })
-      }
+      this.surfaces.forEach((surface, index) => {
+        layerRuntimes.push(createRuntime(surface, index))
+      })
     } catch (error) {
       layerRuntimes.forEach((layer) => layer.destroy())
       throw error
     }
     this.layerRuntimes = layerRuntimes
-    this.width = width
-    this.height = height
     this.status = "default"
     this.contexts = []
 
@@ -126,17 +128,23 @@ export class Canvas {
     surfaces: OffscreenCanvas[],
     layerConfigs: OffscreenCanvasLayerConfig[],
     metrics: CanvasSurfaceMetrics,
-    options?: OffscreenCanvasSurfaceOptions
+    options?: OffscreenCanvasSurfaceOptions,
+    additionalViews?: readonly OffscreenView[]
   ) {
-    return new Canvas({ surfaces, layerConfigs, metrics, options })
+    return new Canvas({ surfaces, layerConfigs, metrics, options, additionalViews })
   }
 
   /** DOM elements are intentionally unavailable to an OffscreenCanvas owner. */
   get layers(): HTMLCanvasElement[] {
-    if (this.surfacePlatform.kind !== "dom") {
+    if (this.surfacePlatforms[0].kind !== "dom") {
       throw new Error("DOM canvas layers are unavailable for an OffscreenCanvas runtime")
     }
-    return this.surfacePlatform.surfaces as HTMLCanvasElement[]
+    return this.surfacePlatforms[0].surfaces as HTMLCanvasElement[]
+  }
+
+  resolveLayer(layer?: number): number {
+    const primary = this.surfacePlatforms[0].surfaces.length
+    return parseLayer(layer === undefined || layer < 0 ? primary : this.layerCount, layer)
   }
 
   get layerCount() {
@@ -151,13 +159,12 @@ export class Canvas {
   }
 
   clientToCanvasPoint(clientX: number, clientY: number): ViewPoint {
-    const rect = this.getSurfaceMetrics().clientRect
-    const scaleX = rect.width > 0 ? this.width / rect.width : 1
-    const scaleY = rect.height > 0 ? this.height / rect.height : 1
-    return {
-      x: (clientX - rect.left) * scaleX,
-      y: (clientY - rect.top) * scaleY,
-    }
+    const { clientRect } = this.getSurfaceMetrics()
+    return clientToView({ x: clientX, y: clientY }, {
+      clientRect,
+      logicalWidth: this.width,
+      logicalHeight: this.height,
+    })
   }
 
   public clear(context: DrawCanvasContext) {
@@ -169,20 +176,30 @@ export class Canvas {
     clearUnownedCanvas2DContext(context, this.width, this.height)
   }
 
-  getSurfaceMetrics(): SurfaceMetrics {
-    return this.surfacePlatform.getMetrics(this.width, this.height)
+  getSurfaceMetrics(view = 0): SurfaceMetrics {
+    return this.#platform(view).getMetrics(this.width, this.height)
+  }
+
+  getLayerView(layerIndex: number): number {
+    return this.layerViews[layerIndex]
   }
 
   getLayerSurfaceSize(
     layerIndex: number
   ): Readonly<{ width: number; height: number }> {
-    const surface = this.surfacePlatform.surfaces[layerIndex]
+    const surface = this.surfaces[layerIndex]
     if (!surface) throw new RangeError(`Layer ${layerIndex} does not exist`)
     return { width: surface.width, height: surface.height }
   }
 
-  setCursor(cursor: string) {
-    this.surfacePlatform.setCursor(cursor)
+  setCursor(cursor: string, view = 0) {
+    this.#platform(view).setCursor(cursor)
+  }
+
+  #platform(view: number): CanvasSurfacePlatform {
+    const platform = this.surfacePlatforms[view]
+    if (!platform) throw new RangeError(`Canvas view ${view} does not exist`)
+    return platform
   }
 
   withLayerFrame(
@@ -194,10 +211,12 @@ export class Canvas {
     if (runtime.backend !== "canvas2d") {
       throw new Error(`Layer ${layerIndex} is not a Canvas2D layer`)
     }
+    const view = this.getLayerView(layerIndex)
+    const metrics = view === 0 ? undefined : this.getSurfaceMetrics(view)
     runtime.withFrame(
       runtime.context,
-      this.width,
-      this.height,
+      metrics?.logicalWidth ?? this.width,
+      metrics?.logicalHeight ?? this.height,
       transform,
       draw
     )
@@ -224,53 +243,66 @@ export class Canvas {
   }
 
   init() {
-    this.#resizeSurfaces(this.width, this.height)
+    this.#resizeSurfaces(this.width, this.height, 0)
+    for (let view = 1; view < this.surfacePlatforms.length; view++) {
+      const { logicalWidth, logicalHeight } = this.getSurfaceMetrics(view)
+      this.#resizeSurfaces(logicalWidth, logicalHeight, view)
+    }
   }
 
   resize(width: number, height: number) {
-    if (this.surfacePlatform.kind === "offscreen") {
+    if (this.surfacePlatforms[0].kind === "offscreen") {
       throw new Error("Resize an OffscreenCanvas runtime with resizeFromSurfaceMetrics()")
     }
-    this.#resizeSurfaces(width, height)
+    this.#resizeSurfaces(width, height, 0)
   }
 
-  resizeFromSurfaceMetrics(metrics: CanvasSurfaceMetrics) {
-    if (this.surfacePlatform.kind !== "offscreen") {
+  resizeFromSurfaceMetrics(metrics: CanvasSurfaceMetrics, view = 0) {
+    const platform = this.#platform(view)
+    if (platform.kind !== "offscreen") {
       throw new Error("DOM canvas metrics are measured during resize()")
     }
-    this.surfacePlatform.updateMetrics(metrics)
-    this.#resizeSurfaces(metrics.logicalWidth, metrics.logicalHeight)
+    platform.updateMetrics(metrics)
+    this.#resizeSurfaces(metrics.logicalWidth, metrics.logicalHeight, view)
   }
 
-  updateSurfaceMetrics(metrics: CanvasSurfaceMetrics) {
-    if (this.surfacePlatform.kind !== "offscreen") {
+  updateSurfaceMetrics(metrics: CanvasSurfaceMetrics, view = 0) {
+    const platform = this.#platform(view)
+    if (platform.kind !== "offscreen") {
       throw new Error("DOM canvas metrics are measured from its rendered element")
     }
-    const current = this.getSurfaceMetrics()
+    const current = this.getSurfaceMetrics(view)
     const sizeChanged =
       current.logicalWidth !== metrics.logicalWidth ||
       current.logicalHeight !== metrics.logicalHeight ||
       current.backingWidth !== metrics.backingWidth ||
       current.backingHeight !== metrics.backingHeight
-    this.surfacePlatform.updateMetrics(metrics)
+    platform.updateMetrics(metrics)
     if (sizeChanged) {
-      this.#resizeSurfaces(metrics.logicalWidth, metrics.logicalHeight)
+      this.#resizeSurfaces(metrics.logicalWidth, metrics.logicalHeight, view)
     }
   }
 
-  #resizeSurfaces(width: number, height: number) {
-    this.width = width
-    this.height = height
-    this.bound = { x: 0, y: 0, width, height }
+  #resizeSurfaces(width: number, height: number, view: number) {
+    if (view === 0) {
+      this.width = width
+      this.height = height
+      this.bound = { x: 0, y: 0, width, height }
+    }
 
-    const resize = this.surfacePlatform.getResize(width, height)
-    this.layerRuntimes.forEach((layer) => layer.resizeBackingStore(resize))
-
-    // Changing a Canvas backing-store size resets its context state. Resolve
-    // every configured context again after sizing so custom setters can
-    // restore the state they own without recreating the Stay runtime.
-    this.contexts = this.layerRuntimes.map((layer) => layer.resolveContext())
-    this.layerRuntimes.forEach((_layer, index) => this.layerInvalidationListener?.(index))
+    const resize = this.#platform(view).getResize(width, height)
+    const first = this.layerViews.indexOf(view)
+    const end = first + this.#platform(view).surfaces.length
+    for (let index = first; index < end; index++) {
+      this.layerRuntimes[index].resizeBackingStore(resize)
+    }
+    // Resize resets backing stores. Reuse each affected layer's context resolver.
+    for (let index = first; index < end; index++) {
+      this.contexts[index] = this.layerRuntimes[index].resolveContext()
+    }
+    for (let index = first; index < end; index++) {
+      this.layerInvalidationListener?.(index)
+    }
   }
 
   destroy() {

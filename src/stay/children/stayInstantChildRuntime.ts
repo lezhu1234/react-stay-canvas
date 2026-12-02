@@ -8,5 +8,5 @@ export const stayInstantChildLayers: ChildLayerRuntime<StayInstantChild> = {
 }
 
 export const stayInstantChildPointHits: ChildPointHitRuntime<StayInstantChild> = {
-  contains: (child, point) => child.containsPointer(point),
+  contains: (child, point, view) => child.containsPointer(point, view),
 }

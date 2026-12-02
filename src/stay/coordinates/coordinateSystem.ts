@@ -46,6 +46,7 @@ export type PointerSamples = Readonly<{
 }>
 
 export type PointerCoordinates = Readonly<{
+  viewIndex?: number
   client: ClientPoint
   view: ViewPoint
   content: ContentPoint
@@ -60,6 +61,18 @@ const asRect = <S extends CoordinateSpace>(rect: SpaceRect<S>) => rect
 function finite(value: number, name: string) {
   if (!Number.isFinite(value)) throw new TypeError(`${name} must be finite`)
   return value
+}
+
+export function clientToView(
+  point: ClientPoint,
+  { clientRect, logicalWidth, logicalHeight }: Pick<SurfaceMetrics, "clientRect" | "logicalWidth" | "logicalHeight">
+): ViewPoint {
+  const scaleX = clientRect.width > 0 ? logicalWidth / clientRect.width : 1
+  const scaleY = clientRect.height > 0 ? logicalHeight / clientRect.height : 1
+  return asPoint<"view">({
+    x: (point.x - clientRect.left) * scaleX,
+    y: (point.y - clientRect.top) * scaleY,
+  })
 }
 
 /**
@@ -173,13 +186,7 @@ export class CoordinateSystem {
   }
 
   clientToView(point: ClientPoint, metrics: SurfaceMetrics): ViewPoint {
-    const { clientRect } = metrics
-    const scaleX = clientRect.width > 0 ? metrics.logicalWidth / clientRect.width : 1
-    const scaleY = clientRect.height > 0 ? metrics.logicalHeight / clientRect.height : 1
-    return asPoint<"view">({
-      x: (point.x - clientRect.left) * scaleX,
-      y: (point.y - clientRect.top) * scaleY,
-    })
+    return clientToView(point, metrics)
   }
 
   viewToClient(point: ViewPoint, metrics: SurfaceMetrics): ClientPoint {

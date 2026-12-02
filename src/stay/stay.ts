@@ -16,7 +16,6 @@ import {
   SUPPORT_OPRATOR,
 } from "../userConstants"
 import { uuid4 } from "../utils/identifiers"
-import { parseLayer } from "../utils/stage"
 
 import { ChildrenStore } from "./children/childrenStore"
 import {
@@ -48,13 +47,14 @@ import type { StayWebGLChild } from "./webgl2/stayWebGLChild"
 
 class StayRootChild extends StayInstantChild<Root> {
   override resolveChildShapeLayer(layer: number | undefined) {
-    return parseLayer(this.canvas.layerCount, layer)
+    return this.canvas.resolveLayer(layer)
   }
 }
 
 export type StayRuntimeOptions<Origin = Event> = {
   readonly createInputDispatcher: InputDispatcherFactory<Origin>
   readonly frameClock?: RendererFrameClock
+  readonly additionalViewports?: readonly (ViewportOptions | undefined)[]
   readonly beforeFrame?: (now: number) => void
   readonly resetPlayback?: () => void
 }
@@ -62,6 +62,7 @@ export type StayRuntimeOptions<Origin = Event> = {
 class Stay<EventName extends string, HistorySnapshot = unknown, Origin = Event> {
   readonly children = new ChildrenStore<StayChild>()
   readonly coordinates: CoordinateSystem
+  readonly #viewCoordinates: readonly CoordinateSystem[]
   actionRouter: ActionRouter<EventName, Origin>
   eventRuntime: EventRuntime<EventName, Origin>
   renderer: Renderer
@@ -92,7 +93,10 @@ class Stay<EventName extends string, HistorySnapshot = unknown, Origin = Event> 
     runtimeOptions: StayRuntimeOptions<Origin>
   ) {
     this.root = root
-    this.coordinates = new CoordinateSystem(viewportOptions)
+    this.#viewCoordinates = [viewportOptions, ...(runtimeOptions.additionalViewports ?? [])].map(
+      (options) => new CoordinateSystem(options)
+    )
+    this.coordinates = this.#viewCoordinates[0]
     this.passive = passive
     this.x = 0
     this.y = 0
@@ -149,7 +153,8 @@ class Stay<EventName extends string, HistorySnapshot = unknown, Origin = Event> 
         this.sceneTransactions?.advance(now)
         runtimeOptions.beforeFrame?.(now)
       },
-      runtimeOptions.frameClock
+      runtimeOptions.frameClock,
+      this.coordinatesForView
     )
     this.sceneTransactions = new CanvasSceneTransactions(
       this.root,
@@ -170,6 +175,7 @@ class Stay<EventName extends string, HistorySnapshot = unknown, Origin = Event> 
     this.eventRuntime = new EventRuntime<EventName, Origin>({
       canvas: this.root,
       coordinates: this.coordinates,
+      coordinatesForView: this.coordinatesForView,
       store: this.store,
       stateStore: this.stateStore,
       getState: () => this.state,
@@ -237,6 +243,12 @@ class Stay<EventName extends string, HistorySnapshot = unknown, Origin = Event> 
 
   clearEventListeners() {
     this.actionRouter.clearListeners()
+  }
+
+  readonly coordinatesForView = (view: number): CoordinateSystem => {
+    const coordinates = this.#viewCoordinates[view]
+    if (!coordinates) throw new RangeError(`Canvas view ${view} does not exist`)
+    return coordinates
   }
 
   clearEvents() {

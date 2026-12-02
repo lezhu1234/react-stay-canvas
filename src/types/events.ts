@@ -45,6 +45,8 @@ export interface ActionEvent<EventName extends string = string> {
   pressedKeys: Set<string>
   name: EventName
   isMouseEvent: boolean
+  /** View index for input from a multi-view Worker canvas. */
+  view?: number
   // Action names do not imply an input source: a manual action may use a
   // predefined name without carrying pointer, keyboard, wheel, or target data.
   target?: StayInstantChild

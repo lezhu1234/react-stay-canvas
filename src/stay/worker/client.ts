@@ -17,6 +17,8 @@ type PendingCanvasWorkerRequest<Input> = Extract<
   { id: number }
 >
 
+type CanvasWorkerReply = Extract<CanvasWorkerResponse, { type: "result" | "error" }>
+
 interface PendingRequest {
   resolve(value: unknown): void
   reject(error: unknown): void
@@ -306,10 +308,15 @@ export class CanvasWorkerClient<Input, Notice> implements CanvasWorkerHandle<Inp
 
   #handleMessage = (event: MessageEvent<CanvasWorkerResponse<Notice>>) => {
     const response = event.data
+    // A dispose reply still settles its request while notifications are suppressed.
     if (response.type === "result" || response.type === "error") {
       this.#settleResponse(response)
       return
     }
+    this.#dispatchNotification(response)
+  }
+
+  #dispatchNotification(response: Exclude<CanvasWorkerResponse<Notice>, CanvasWorkerReply>) {
     if (this.#destroying || this.#destroyed) return
     switch (response.type) {
       case "notice":
@@ -329,7 +336,7 @@ export class CanvasWorkerClient<Input, Notice> implements CanvasWorkerHandle<Inp
     }
   }
 
-  #settleResponse(response: Extract<CanvasWorkerResponse<Notice>, { type: "result" | "error" }>) {
+  #settleResponse(response: CanvasWorkerReply) {
     const { id } = response
     if (id === undefined) {
       if (response.type === "error") this.#onError?.(responseError(response.error))

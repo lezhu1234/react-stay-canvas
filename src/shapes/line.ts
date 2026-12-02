@@ -25,7 +25,7 @@ export class Line extends AnimatedShape {
     before: Line,
     after: Line,
     ratio: number,
-    transitionType: EasingFunction
+    transitionType: EasingFunction | undefined
   ): Line {
     const obj = this.getIntermediateObj(before, after, ratio, transitionType)
     return new Line(obj)

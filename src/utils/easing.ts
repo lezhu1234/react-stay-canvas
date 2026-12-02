@@ -202,8 +202,8 @@ export const easingFunctions: EasingFunctionMap = {
   easeInOutBounce,
 }
 
-export function applyEasing(easingName: EasingFunction, x: number): number {
-  const easingFunction = easingFunctions[easingName]
+export function applyEasing(easingName: EasingFunction | undefined, x: number): number {
+  const easingFunction = easingName === undefined ? undefined : easingFunctions[easingName]
   if (!easingFunction) {
     throw new Error(`Unknown easing function: ${easingName}`)
   }

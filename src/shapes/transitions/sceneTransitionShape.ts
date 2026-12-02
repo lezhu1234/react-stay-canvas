@@ -96,12 +96,13 @@ export class SceneTransitionShape extends AnimatedShape {
     beforeShape: AnimatedShape,
     afterShape: AnimatedShape,
     ratio: number,
-    transitionType: EasingFunction
+    transitionType: EasingFunction | undefined
   ): SceneTransitionShape {
     const before = beforeShape as SceneTransitionShape
     const after = afterShape as SceneTransitionShape
     if (ratio === 0) return before.copy()
     if (ratio === 1) return after.copy()
+    if (transitionType === undefined) throw new Error(`Unknown easing function: ${transitionType}`)
     const progress = this.getNumberIntermediateState(0, 1, ratio, transitionType)
     const components = after.registry.sample({ before, after, ratio, progress, transitionType })
     return after.create(components)

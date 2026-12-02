@@ -99,7 +99,7 @@ export class StayText extends AnimatedShape {
     before: StayText,
     after: StayText,
     ratio: number,
-    transitionType: EasingFunction
+    transitionType: EasingFunction | undefined
   ): StayText {
     const obj = this.getIntermediateObj(before, after, ratio, transitionType)
     return new StayText({

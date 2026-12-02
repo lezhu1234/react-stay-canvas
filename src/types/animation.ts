@@ -14,7 +14,7 @@ export interface ProgressProps {
 }
 
 export interface StayShapeTransitionConfig {
-  type?: EasingFunction
+  type?: EasingFunction | undefined
   durationMs?: number
   delayMs?: number
 }

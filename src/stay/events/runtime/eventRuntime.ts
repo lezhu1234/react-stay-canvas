@@ -204,6 +204,21 @@ export class EventRuntime<EventName extends string, Origin = Event> {
     }
 
     if (input.view !== undefined) actionEvent.view = input.view
+    this.recordPointerSession(actionEvent, input)
+
+    if (event.trigger === "wheel" && source.kind === "wheel") {
+      actionEvent.deltaX = source.deltaX
+      actionEvent.deltaY = source.deltaY
+      actionEvent.deltaZ = source.deltaZ
+    }
+
+    return actionEvent
+  }
+
+  private recordPointerSession(
+    actionEvent: NormalizedActionEvent<EventName>,
+    input: EventInput<Origin>
+  ) {
     const session = input.pointerSession
     if (session) {
       actionEvent.pointerId = session.pointerId
@@ -215,14 +230,6 @@ export class EventRuntime<EventName extends string, Origin = Event> {
     } else if (input.sessionTransition) {
       actionEvent.cancelled = false
     }
-
-    if (event.trigger === "wheel" && source.kind === "wheel") {
-      actionEvent.deltaX = source.deltaX
-      actionEvent.deltaY = source.deltaY
-      actionEvent.deltaZ = source.deltaZ
-    }
-
-    return actionEvent
   }
 
   private pointerCoordinates(input: EventInput<Origin>): {

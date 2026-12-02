@@ -306,45 +306,40 @@ export class CanvasWorkerClient<Input, Notice> implements CanvasWorkerHandle<Inp
 
   #handleMessage = (event: MessageEvent<CanvasWorkerResponse<Notice>>) => {
     const response = event.data
+    if (response.type === "result" || response.type === "error") {
+      this.#settleResponse(response)
+      return
+    }
+    if (this.#destroying || this.#destroyed) return
     switch (response.type) {
-      case "result": {
-        const pending = this.#pending.get(response.id)
-        if (!pending) return
-        this.#pending.delete(response.id)
-        pending.resolve(response.value)
-        return
-      }
-      case "error": {
-        const error = responseError(response.error)
-        if (response.id === undefined) {
-          this.#onError?.(error)
-          return
-        }
-        const pending = this.#pending.get(response.id)
-        if (!pending) return
-        this.#pending.delete(response.id)
-        pending.reject(error)
-        return
-      }
       case "notice":
-        if (this.#destroying || this.#destroyed) return
         this.#onNotice?.(response.notice)
         return
       case "state":
-        if (this.#destroying || this.#destroyed) return
         this.#onState?.(response.state)
         return
       case "cursor": {
-        if (this.#destroying || this.#destroyed) return
         const { layers } = this.#views[response.view ?? 0]
         layers[layers.length - 1].style.cursor = response.cursor
         return
       }
       case "cancel-pointer":
-        if (this.#destroying || this.#destroyed) return
         this.cancelPointerSession(response.reason, response.view)
         return
     }
+  }
+
+  #settleResponse(response: Extract<CanvasWorkerResponse<Notice>, { type: "result" | "error" }>) {
+    const { id } = response
+    if (id === undefined) {
+      if (response.type === "error") this.#onError?.(responseError(response.error))
+      return
+    }
+    const pending = this.#pending.get(id)
+    if (!pending) return
+    this.#pending.delete(id)
+    if (response.type === "result") pending.resolve(response.value)
+    else pending.reject(responseError(response.error))
   }
 
   #handleWorkerFailure = (event: ErrorEvent | MessageEvent) => {

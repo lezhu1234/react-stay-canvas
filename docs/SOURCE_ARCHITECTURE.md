@@ -67,12 +67,12 @@ The package-root utility names remain stable even when their internal owner chan
 `stay/coordinates/CoordinateSystem` is the sole owner of runtime viewport state and of
 Client ⇄ View ⇄ Content conversion. Client uses browser viewport pixels. View is the logical
 Canvas surface after CSS-size normalization. Content is the coordinate space owned by Children
-and Shapes. The current immutable `CoordinateFrame` carries one revision and is shared by every
-layer in a render pass.
+and Shapes. Every layer of a viewport shares its current immutable `CoordinateFrame`.
+A Worker with additional views uses one coordinate system per viewport and one shared scene.
 
-`Canvas` owns surface metrics and backing-store transforms, `Renderer` consumes one frame for
-projection and culling, and `EventRuntime` maps each pointer sample set once before conditions or
-routing. Root input is hit-tested in View; ordinary Children are hit-tested in Content. Public
+`Canvas` owns surface metrics and backing-store transforms. `Renderer` uses each viewport's frame
+for projection and culling. `EventRuntime` maps each pointer sample set through the originating
+viewport before conditions or routing. Root input is hit-tested in View; ordinary Children are hit-tested in Content. Public
 pointer `point` remains Content while `movement` is a View-space delta. No renderer, Shape, or
 integration example may keep a second authoritative viewport or perform its own inverse mapping.
 

@@ -62,55 +62,50 @@ export class Canvas {
     domWidth?: number,
     domHeight?: number
   ) {
-    const domLayers = Array.isArray(layersOrInitialization) ? layersOrInitialization : undefined
-    const offscreen = !Array.isArray(layersOrInitialization)
-      ? layersOrInitialization
-      : undefined
-    this.surfacePlatforms = offscreen
-      ? [offscreen, ...(offscreen.additionalViews ?? [])].map(({ surfaces, metrics, options }) =>
-        createOffscreenSurfacePlatform(surfaces, metrics, options))
-      : [createDOMSurfacePlatform(domLayers!)]
-    const surfaces = this.surfaces = this.surfacePlatforms.flatMap((platform) => platform.surfaces)
+    let layerConfigs: readonly (CanvasLayerConfig | OffscreenCanvasLayerConfig)[]
+    let createRuntime: (surface: CanvasLayerSurface, index: number) => LayerRuntime
+    const invalidate = (index: number) => this.layerInvalidationListener?.(index)
+    if (Array.isArray(layersOrInitialization)) {
+      this.surfacePlatforms = [createDOMSurfacePlatform(layersOrInitialization)]
+      const domConfigs = domLayerConfigs ?? []
+      layerConfigs = domConfigs
+      this.width = domWidth ?? 0
+      this.height = domHeight ?? 0
+      createRuntime = (_, index) => createLayerRuntime(
+        layersOrInitialization[index], domConfigs[index], index, () => invalidate(index)
+      )
+    } else {
+      const { additionalViews = [], metrics, layerConfigs: offscreenConfigs } = layersOrInitialization
+      const views = [layersOrInitialization, ...additionalViews]
+      this.surfacePlatforms = views.map(({ surfaces, metrics: viewMetrics, options }) =>
+        createOffscreenSurfacePlatform(surfaces, viewMetrics, options)
+      )
+      layerConfigs = offscreenConfigs
+      this.width = metrics.logicalWidth
+      this.height = metrics.logicalHeight
+      createRuntime = (surface, index) => createOffscreenLayerRuntime(
+        surface as OffscreenCanvas, offscreenConfigs[index], index, () => invalidate(index)
+      )
+    }
+    this.surfaces = this.surfacePlatforms.flatMap((platform) => platform.surfaces)
     this.layerViews = this.surfacePlatforms.flatMap((platform, view) => platform.surfaces.map(() => view))
-    const layerConfigs = offscreen?.layerConfigs ?? domLayerConfigs ?? []
-    const width = offscreen?.metrics.logicalWidth ?? domWidth ?? 0
-    const height = offscreen?.metrics.logicalHeight ?? domHeight ?? 0
 
     if (this.surfacePlatforms.some((platform) => platform.surfaces.length === 0)) {
       throw new Error("Canvas must have at least one layer")
     }
-    if (layerConfigs.length !== surfaces.length) {
+    if (layerConfigs.length !== this.surfaces.length) {
       throw new Error("Canvas layer configuration count must match its elements")
     }
     const layerRuntimes: LayerRuntime[] = []
     try {
-      if (offscreen) {
-        const offscreenSurfaces = surfaces as OffscreenCanvas[]
-        offscreenSurfaces.forEach((surface, index) => {
-          layerRuntimes.push(createOffscreenLayerRuntime(
-            surface,
-            offscreen.layerConfigs[index],
-            index,
-            () => this.layerInvalidationListener?.(index)
-          ))
-        })
-      } else {
-        domLayers!.forEach((layer, index) => {
-          layerRuntimes.push(createLayerRuntime(
-            layer,
-            layerConfigs[index] as CanvasLayerConfig,
-            index,
-            () => this.layerInvalidationListener?.(index)
-          ))
-        })
-      }
+      this.surfaces.forEach((surface, index) => {
+        layerRuntimes.push(createRuntime(surface, index))
+      })
     } catch (error) {
       layerRuntimes.forEach((layer) => layer.destroy())
       throw error
     }
     this.layerRuntimes = layerRuntimes
-    this.width = width
-    this.height = height
     this.status = "default"
     this.contexts = []
 

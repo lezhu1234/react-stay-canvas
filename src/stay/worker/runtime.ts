@@ -73,35 +73,47 @@ export class CanvasWorkerRuntime<Input, Notice> {
 
   async #handle(request: CanvasWorkerRequest<Input>) {
     if (this.#closed) throw new Error("Canvas was destroyed")
-    if (request.type === "init") return this.#initialize(request)
-    if (request.type === "run") return this.#run(request.id, request.input)
-    if (request.type === "cancel") {
-      if (this.#activeRun?.id === request.id) this.#activeRun.controller.abort()
-      if (this.#latestRunId === request.id) this.#latestRunId = undefined
-      return
+    switch (request.type) {
+      case "init": return this.#initialize(request)
+      case "run": return this.#run(request.id, request.input)
+      case "cancel": return this.#cancel(request.id)
+      case "dispose": return this.#dispose()
+      case "input": return this.#handleInput(request)
+      case "surface": {
+        const stay = this.#requireStay()
+        stay.root.resizeFromSurfaceMetrics(request.metrics, request.view)
+        stay.width = stay.root.width
+        stay.height = stay.root.height
+        return
+      }
+      default: return this.#handleCommand(request)
     }
-    if (request.type === "dispose") return this.#dispose()
+  }
 
+  #cancel(id: number) {
+    if (this.#activeRun?.id === id) this.#activeRun.controller.abort()
+    if (this.#latestRunId === id) this.#latestRunId = undefined
+  }
+
+  #handleInput(request: Extract<CanvasWorkerRequest<Input>, { type: "input" }>) {
+    const stay = this.#requireStay()
+    stay.root.updateSurfaceMetrics(request.metrics, request.view)
+    stay.width = stay.root.width
+    stay.height = stay.root.height
+    const input = receiveCanvasInput(request.input)
+    this.#inputs[request.view ?? 0].handleInput(
+      request.view === undefined ? input : { ...input, view: request.view }
+    )
+  }
+
+  #handleCommand(request: Extract<CanvasWorkerRequest<Input>, {
+    type: "trigger" | "seek" | "play" | "pause" | "viewport" | "capture"
+  }>) {
     const stay = this.#requireStay()
     switch (request.type) {
       case "trigger":
         stay.tools.triggerAction({ type: request.name, bubbles: false, cancelable: false,
           defaultPrevented: false }, { [request.name]: { info: {} } }, request.payload)
-        return
-      case "input": {
-        stay.root.updateSurfaceMetrics(request.metrics, request.view)
-        stay.width = stay.root.width
-        stay.height = stay.root.height
-        const input = receiveCanvasInput(request.input)
-        this.#inputs[request.view ?? 0].handleInput(
-          request.view === undefined ? input : { ...input, view: request.view }
-        )
-        return
-      }
-      case "surface":
-        stay.root.resizeFromSurfaceMetrics(request.metrics, request.view)
-        stay.width = stay.root.width
-        stay.height = stay.root.height
         return
       case "seek": return this.#playback!.seek(request.props)
       case "play": return this.#playback!.play(request.options)

@@ -116,33 +116,7 @@ export class Renderer {
         const frame = frames[this.root.getLayerView(layerIndex)]
         if (frame.viewBounds.width <= 0 || frame.viewBounds.height <= 0) continue
         updatedLayers.push(layerIndex)
-        if (this.root.getLayerBackend(layerIndex) === "webgl2") {
-          const canvas2DChild = children
-            .filter(isStayInstantChild)
-            .find((child) => stayChildLayers.occupiedLayers(child).has(layerIndex))
-          if (canvas2DChild) {
-            throw new Error(`Canvas2D Child ${canvas2DChild.id} cannot target layer ${layerIndex}`)
-          }
-          const meshes = children
-            .filter(isStayWebGLChild)
-            .filter((child) => child.layer === layerIndex)
-            .flatMap((child) => [...child.meshes])
-          this.root.renderWebGL2Layer(layerIndex, meshes)
-        } else {
-          const webGLChild = children
-            .filter(isStayWebGLChild)
-            .find((child) => child.layer === layerIndex)
-          if (webGLChild) {
-            throw new Error(`WebGL Child ${webGLChild.id} cannot target layer ${layerIndex}`)
-          }
-          const plan = createLayerRenderPlan(
-            children.filter(isStayInstantChild),
-            layerIndex,
-            frame.visibleContentArea
-          )
-          updatedChilds.push(...plan.updatedChildren)
-          this.#drawCanvas2DLayer(layerIndex, frame, plan.items, now)
-        }
+        updatedChilds.push(...this.#drawLayer(layerIndex, frame, children, now))
         this.#childLayers.acknowledgeLayer(children, layerIndex)
       }
       this.#lastRenderedFrames = frames
@@ -158,6 +132,35 @@ export class Renderer {
     this.#drainNextTick()
 
     return { updatedLayers, updatedChilds }
+  }
+
+  #drawLayer(layerIndex: number, frame: CoordinateFrame, children: StayChild[], now: number) {
+    if (this.root.getLayerBackend(layerIndex) === "webgl2") {
+      const canvas2DChild = children
+        .filter(isStayInstantChild)
+        .find((child) => stayChildLayers.occupiedLayers(child).has(layerIndex))
+      if (canvas2DChild) {
+        throw new Error(`Canvas2D Child ${canvas2DChild.id} cannot target layer ${layerIndex}`)
+      }
+      const meshes = children
+        .filter(isStayWebGLChild)
+        .filter((child) => child.layer === layerIndex)
+        .flatMap((child) => [...child.meshes])
+      this.root.renderWebGL2Layer(layerIndex, meshes)
+      return []
+    }
+
+    const webGLChild = children.find((child) => isStayWebGLChild(child) && child.layer === layerIndex)
+    if (webGLChild) {
+      throw new Error(`WebGL Child ${webGLChild.id} cannot target layer ${layerIndex}`)
+    }
+    const plan = createLayerRenderPlan(
+      children.filter(isStayInstantChild),
+      layerIndex,
+      frame.visibleContentArea
+    )
+    this.#drawCanvas2DLayer(layerIndex, frame, plan.items, now)
+    return plan.updatedChildren
   }
 
   #drawCanvas2DLayer(

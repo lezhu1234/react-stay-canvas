@@ -25,6 +25,12 @@ function isInstantTimelineFrame(shape: AnimatedShape | undefined): boolean {
   return (transition.durationMs ?? 0) + (transition.delayMs ?? 0) === 0
 }
 
+function checkTimelineTime(timeMs: number) {
+  if (timeMs < 0) {
+    throw new Error("time cannot be negative")
+  }
+}
+
 /**
  * Contract for changes — visualization master §§14.2, 14.6, 23.3:
  * Canvas supplies time; this Child resolves slices and samples native Shapes.
@@ -120,9 +126,7 @@ export class StayAnimatedChild<
   }
 
   getTimelineIndexBound(slice: T[], timeMs: number): ShapeBound {
-    if (timeMs < 0) {
-      throw new Error("time cannot be negative")
-    }
+    checkTimelineTime(timeMs)
 
     let stepStartTime = 0
     for (let index = 0; index < slice.length; index++) {
@@ -261,32 +265,33 @@ export class StayAnimatedChild<
   }
 
   private resolveSliceInterval(slice: T[], time: number, bound?: ProgressBound) {
-    const { beforeIndex, afterIndex, beforeTime, afterTime } =
-      this.getTimelineIndexBound(slice, time)
-    const transitionType = slice[afterIndex].transition.type
-
     if (!bound) {
+      const { beforeIndex, afterIndex, beforeTime, afterTime } =
+        this.getTimelineIndexBound(slice, time)
       return {
         beforeTime,
         afterTime,
         beforeShape: slice[beforeIndex],
         afterShape: slice[afterIndex],
-        transitionType,
+        transitionType: slice[afterIndex].transition.type,
         holdsTimelineFrame: beforeIndex === afterIndex,
       }
     }
 
     // An explicit bound declares its own interval, even while the cursor holds.
+    checkTimelineTime(time)
     const beforeBound = this.getTimelineIndexBound(slice, bound.beforeMs)
     const beforeShape = this.getTimelineShapeByBound(slice, beforeBound)
     const afterBound = this.getTimelineIndexBound(slice, bound.afterMs)
     const afterShape = this.getTimelineShapeByBound(slice, afterBound)
+    const transitionType = slice[afterBound.afterIndex].transition.type
+      || slice[this.getTimelineIndexBound(slice, time).afterIndex].transition.type
     return {
       beforeTime: bound.beforeMs,
       afterTime: bound.afterMs,
       beforeShape,
       afterShape,
-      transitionType: slice[afterBound.afterIndex].transition.type || transitionType,
+      transitionType,
       holdsTimelineFrame: false,
     }
   }

@@ -15,6 +15,16 @@ import { Canvas } from "../../canvas"
 import { SetShapeChildCurrentTime } from "../types"
 import type { SceneExitShapeFactory } from "../scene/exitOwner"
 
+function heldTimelineFrame(index: number, beforeTime: number, afterTime = beforeTime): ShapeBound {
+  return { beforeIndex: index, afterIndex: index, beforeTime, afterTime, ratio: 0 }
+}
+
+function isInstantTimelineFrame(shape: AnimatedShape | undefined): boolean {
+  const transition = shape?.transition
+  if (!transition) return false
+  return (transition.durationMs ?? 0) + (transition.delayMs ?? 0) === 0
+}
+
 /**
  * Contract for changes — visualization master §§14.2, 14.6, 23.3:
  * Canvas supplies time; this Child resolves slices and samples native Shapes.
@@ -123,13 +133,7 @@ export class StayAnimatedChild<
       const stepDelayEndTime = stepStartTime + delay
       const stepEndTime = stepStartTime + duration + delay
       if (stepDelayEndTime > timeMs) {
-        return {
-          beforeIndex: index - 1,
-          afterIndex: index - 1,
-          beforeTime: stepStartTime,
-          afterTime: stepDelayEndTime,
-          ratio: 0,
-        }
+        return heldTimelineFrame(index - 1, stepStartTime, stepDelayEndTime)
       }
 
       if (stepEndTime > timeMs) {
@@ -143,33 +147,14 @@ export class StayAnimatedChild<
         }
       }
 
-      if (stepEndTime === timeMs) {
-        const nextTransition = slice[index + 1]?.transition
-        const nextStepDuration = nextTransition
-          ? (nextTransition.durationMs ?? 0) + (nextTransition.delayMs ?? 0)
-          : undefined
-        if (nextStepDuration === 0) {
-          stepStartTime = stepEndTime
-          continue
-        }
-        return {
-          beforeIndex: index,
-          afterIndex: index,
-          beforeTime: stepEndTime,
-          afterTime: stepEndTime,
-          ratio: 0,
-        }
+      // An instantaneous successor takes precedence at a shared endpoint.
+      if (stepEndTime === timeMs && !isInstantTimelineFrame(slice[index + 1])) {
+        return heldTimelineFrame(index, stepEndTime)
       }
       stepStartTime = stepEndTime
     }
 
-    return {
-      beforeIndex: slice.length - 1,
-      afterIndex: slice.length - 1,
-      beforeTime: timeMs,
-      afterTime: timeMs,
-      ratio: 0,
-    }
+    return heldTimelineFrame(slice.length - 1, timeMs)
   }
 
   // Timeline children are excluded from undo/redo history: a snapshot would

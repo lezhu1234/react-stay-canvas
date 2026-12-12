@@ -225,6 +225,7 @@ export abstract class InstantShape {
     return [ox, oy]
   }
 
+  /** Commit geometry after layer validation and before notifying the owning Child. */
   applyUpdate({
     zoomY,
     zoomCenter,
@@ -234,7 +235,7 @@ export abstract class InstantShape {
     zIndex,
     strokeConfig,
     fillConfig,
-  }: ShapeProps) {
+  }: ShapeProps, updateGeometry?: () => void) {
     const previousLayer = this.layer
     const nextLayer = layer ?? this.layer
     this.layer = this.parent
@@ -254,6 +255,7 @@ export abstract class InstantShape {
       this.switchState(state)
     }
 
+    updateGeometry?.()
     this.parent?.onChildShapeChange(this, previousLayer)
     return this
   }
@@ -335,9 +337,9 @@ export abstract class InstantShape {
   /** Opt into picking the last presented surface instead of the current bounds. */
   isSpatial(): boolean { return false }
 
-  /** Override in composites that draw spatial parts behind other parts of their layer. */
+  /** Composites also check their parts for back draws within the same layer. */
   requiresIsolatedCapture(): boolean {
-    return this.globalConfig.gco === "destination-over" && this.isSpatial()
+    return this.globalConfig.gco === "destination-over"
   }
 
   /** Only 2D geometry participates in live pointer queries before the next paint. */

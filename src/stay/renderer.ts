@@ -184,11 +184,11 @@ export class Renderer {
       })
     }
 
-    let presented: SpatialFrame | undefined
-    this.root.withLayerFrame(layerIndex, frame.contentToView, (context) => {
+    this.root.renderLayerFrame(layerIndex, frame.contentToView, (context, view) => {
+      let presented: SpatialFrame | undefined
       executeCanvas2DRenderPlan({
         recordSpatial: (part, behind) => {
-          presented ??= new SpatialFrame(this.coordinatesForView(this.root.getLayerView(layerIndex)), frame)
+          presented ??= new SpatialFrame(this.coordinatesForView(view), frame)
           presented.add(part, behind)
         },
         context,
@@ -198,11 +198,10 @@ export class Renderer {
         height: frame.viewBounds.height,
         getProjectiveQuality: quality,
       })
+      // Exit copies and parts removed by a later draw callback may still have painted.
+      presented?.discard(this.isRemovedPart)
+      return presented
     })
-    // Exit copies and parts removed by a later draw callback may still have painted.
-    if (!presented) return
-    presented.discard(this.isRemovedPart)
-    this.root.presentSpatialFrame(layerIndex, presented)
   }
 
   // The continuous render loop. Incremental: draw() only repaints dirty layers,

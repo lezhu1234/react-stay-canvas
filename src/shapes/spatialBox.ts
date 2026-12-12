@@ -68,7 +68,7 @@ export class SpatialBox extends AnimatedShape {
     if (!props.fillConfig?.color) this.fillConfig.color = { r: 70, g: 144, b: 233, a: 1 }
   }
 
-  override isSpatial() { return true }
+  override isSpatial(): true { return true }
   override shouldStroke() { return false }
   override shouldFill() {
     return this.width > 0 && this.height > 0 && this.depth > 0 && this.fillConfig.color.a > 0
@@ -165,12 +165,12 @@ export class SpatialBox extends AnimatedShape {
   }
 
   update(props: Partial<SpatialBoxProps>): this {
-    this.applyUpdate(props)
-    this.updateGeometry(props)
-    this.shade = props.shade ?? this.shade
-    this.intersect = props.intersect ?? this.intersect
-    if (props.transition) this.transition = { ...this.transition, ...props.transition }
-    this.globalConfig.gco = props.globalConfig?.gco ?? this.globalConfig.gco
-    return this
+    return this.applyUpdate(props, () => {
+      this.updateGeometry(props)
+      this.shade = props.shade ?? this.shade
+      this.intersect = props.intersect ?? this.intersect
+      if (props.transition) this.transition = { ...this.transition, ...props.transition }
+      this.globalConfig.gco = props.globalConfig?.gco ?? this.globalConfig.gco
+    })
   }
 }

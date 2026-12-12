@@ -1,18 +1,14 @@
 import type { SpatialFrame } from "./spatialFrame"
-import type {
-  DrawCanvasContext,
-} from "../../types/canvas"
+import type { DrawCanvasContext } from "../../types/canvas"
+import type { CoordinateFrame } from "../coordinates/coordinateSystem"
 import {
   resizeLayerSurface,
   type CanvasLayerSurface,
   type LayerSurfaceResize,
 } from "./layerSurface"
 
-interface ContentToViewFrame {
-  readonly offsetX: number
-  readonly offsetY: number
-  readonly scale: number
-}
+/** @internal */
+export type DrawCanvas2DFrame = (context: DrawCanvasContext, view: number) => SpatialFrame | undefined
 
 function clearContext(
   context: DrawCanvasContext,
@@ -35,10 +31,6 @@ export class Canvas2DLayerRuntime {
   #spatial?: SpatialFrame
 
   get spatial() { return this.#spatial }
-
-  present(frame: SpatialFrame) {
-    this.#spatial = frame.empty ? undefined : frame
-  }
 
   discardSpatial(removed: (id: string, name: string) => boolean) {
     if (!this.#spatial) return
@@ -85,16 +77,17 @@ export class Canvas2DLayerRuntime {
   }
 
   withFrame(
-    context: DrawCanvasContext,
+    view: number,
     logicalWidth: number,
     logicalHeight: number,
-    transform: ContentToViewFrame,
-    draw: (context: DrawCanvasContext) => void
+    transform: CoordinateFrame["contentToView"],
+    draw: DrawCanvas2DFrame
   ) {
-    this.context = context
+    const context = this.context
     const backingScaleX = this.surface.width / logicalWidth
     const backingScaleY = this.surface.height / logicalHeight
 
+    let spatial: SpatialFrame | undefined
     context.save()
     try {
       context.setTransform(1, 0, 0, 1, 0, 0)
@@ -107,11 +100,11 @@ export class Canvas2DLayerRuntime {
         backingScaleX * transform.offsetX,
         backingScaleY * transform.offsetY
       )
-      draw(context)
+      spatial = draw(context, view)
     } finally {
       context.restore()
     }
-    this.#spatial = undefined
+    this.#spatial = spatial?.empty ? undefined : spatial
   }
 }
 

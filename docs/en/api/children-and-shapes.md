@@ -164,7 +164,7 @@ Custom Shapes use the same public hooks as the built-in box. Return `true` from 
 
 Composite shapes can implement `containsImmediate(point)` to query only their 2D components.
 
-Spatial parts support `globalConfig.gco` values `source-over` (default) and `destination-over`. A back draw goes behind prior draws on the same layer. Upper layers stay above lower layers, including in captures. Other spatial compositing modes throw a `RangeError` when drawn. Existing 2D composition rules still apply.
+Spatial parts support `globalConfig.gco` values `source-over` (default) and `destination-over`. Other spatial compositing modes throw a `RangeError` when drawn. For both 2D and spatial shapes, a back draw goes behind prior draws on the same layer. Upper layers stay above lower layers in captures.
 
 Composites that place parts behind other content on their layer can override `requiresIsolatedCapture()`. Return `super.requiresIsolatedCapture() || parts.some(part => part.requiresIsolatedCapture())` so region captures isolate that layer when needed.
 
@@ -193,6 +193,8 @@ abstract getBound(): Rect
 ```
 
 The base class provides rectangular `contains()`, `getCenterPoint()`, `applyUpdate()`, coordinate helpers for zoom, and style application. Non-rectangular geometry should override `contains()`.
+
+`applyUpdate(props, updateGeometry?)` runs the optional geometry callback synchronously after layer validation and before notifying the owning Child. `Rectangle`, `Polygon` and `SpatialBox` use this same public method.
 
 ## Additional AnimatedShape protocol
 

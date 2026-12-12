@@ -219,15 +219,14 @@ export class Rectangle extends AnimatedShape {
   }
 
   update(props: Partial<RectangleAttr>): this {
-    this.applyUpdate(props)
-    this.x = props.x ?? this.x
-    this.y = props.y ?? this.y
-    this.width = props.width ?? this.width
-    this.height = props.height ?? this.height
-    this.filter = props.filter ?? this.filter
-    this.updateRelatedValue()
-
-    return this
+    return this.applyUpdate(props, () => {
+      this.x = props.x ?? this.x
+      this.y = props.y ?? this.y
+      this.width = props.width ?? this.width
+      this.height = props.height ?? this.height
+      this.filter = props.filter ?? this.filter
+      this.updateRelatedValue()
+    })
   }
 
   updateRelatedValue() {

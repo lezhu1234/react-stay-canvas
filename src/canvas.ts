@@ -9,8 +9,8 @@ import type { ContentPoint, ViewPoint } from "./types/coordinates"
 import type { SpatialHit } from "./types/shapes"
 import type { SpatialFrame } from "./stay/rendering/spatialFrame"
 import type { Rect } from "./types/geometry"
-import { clientToView, type SurfaceMetrics } from "./stay/coordinates/coordinateSystem"
-import { clearUnownedCanvas2DContext } from "./stay/rendering/canvas2DLayerRuntime"
+import { clientToView, type CoordinateFrame, type SurfaceMetrics } from "./stay/coordinates/coordinateSystem"
+import { clearUnownedCanvas2DContext, type DrawCanvas2DFrame } from "./stay/rendering/canvas2DLayerRuntime"
 import {
   createLayerRuntime,
   createOffscreenLayerRuntime,
@@ -209,6 +209,18 @@ export class Canvas {
     transform: { offsetX: number; offsetY: number; scale: number },
     draw: (context: DrawCanvasContext) => void
   ) {
+    this.renderLayerFrame(layerIndex, transform, (context) => {
+      draw(context)
+      return undefined
+    })
+  }
+
+  /** @internal Only the renderer supplies spatial records for a layer pass. */
+  renderLayerFrame(
+    layerIndex: number,
+    transform: CoordinateFrame["contentToView"],
+    draw: DrawCanvas2DFrame
+  ) {
     const runtime = this.layerRuntimes[layerIndex]
     if (runtime.backend !== "canvas2d") {
       throw new Error(`Layer ${layerIndex} is not a Canvas2D layer`)
@@ -216,18 +228,12 @@ export class Canvas {
     const view = this.getLayerView(layerIndex)
     const metrics = view === 0 ? undefined : this.getSurfaceMetrics(view)
     runtime.withFrame(
-      runtime.context,
+      view,
       metrics?.logicalWidth ?? this.width,
       metrics?.logicalHeight ?? this.height,
       transform,
       draw
     )
-  }
-
-  /** @internal Called after withLayerFrame has returned successfully. */
-  presentSpatialFrame(layer: number, frame: SpatialFrame) {
-    const runtime = this.layerRuntimes[layer]
-    if (runtime.backend === "canvas2d") runtime.present(frame)
   }
 
   /** @internal Resolve content coordinates only in views with spatial parts. */

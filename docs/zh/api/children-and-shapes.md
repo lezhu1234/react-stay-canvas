@@ -164,7 +164,7 @@ interface CanvasGlobalProps {
 
 组合形状可覆盖 `containsImmediate(point)`，只查询其二维子部件。
 
-三维部件支持同一图层内的前叠（`globalConfig.gco: "source-over"`，默认）和后叠（`destination-over`）。后叠只填补本层已有图形未遮挡的位置。上层仍位于下层之前，保存时保留这一顺序。其他三维合成模式在绘制时抛出 `RangeError`。二维图形沿用原有规则。
+三维部件支持同一图层内的前叠（`globalConfig.gco: "source-over"`，默认）和后叠（`destination-over`）。其他三维合成模式在绘制时抛出 `RangeError`。二维和三维图形的后叠都只填补本层已有图形未遮挡的位置，保存时上层仍位于下层之前。
 
 组合形状在本层向后绘制子部件时，覆盖 `requiresIsolatedCapture()`。返回 `super.requiresIsolatedCapture() || parts.some(part => part.requiresIsolatedCapture())`，让区域输出按需独立合成该层。
 
@@ -193,6 +193,8 @@ abstract getBound(): Rect
 ```
 
 基类提供 `contains()` 的边界框实现、`getCenterPoint()`、`applyUpdate()`、缩放坐标辅助以及样式应用。非矩形几何应覆盖 `contains()`。
+
+`applyUpdate(props, updateGeometry?)` 在图层检查通过后、通知所属 Child 之前同步执行可选的几何更新。`Rectangle`、`Polygon` 和 `SpatialBox` 使用相同的公开方法。
 
 ## AnimatedShape 额外协议
 

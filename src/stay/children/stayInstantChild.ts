@@ -118,6 +118,11 @@ export class StayInstantChild<T extends InstantShape = InstantShape> {
     return mapVector(this.#placement.inverse, vector)
   }
 
+  /** @internal Placements are replaced wholesale, so this inverse stays valid for a drawn frame. */
+  getDrawPlacement(): ChildPlacementRuntime {
+    return this.#placement
+  }
+
   getShapeBound(shape: T): Rect {
     return placementShapeBound(this.#placement, shape.getBound())
   }
@@ -234,11 +239,17 @@ export class StayInstantChild<T extends InstantShape = InstantShape> {
   }
 
   containsPointer(point: ContentPoint, view?: number): boolean {
+    return this.containsAt(point, view, this.canvas.pickSpatialAtContent(point, view)?.childId)
+  }
+
+  /** @internal Batch queries resolve the spatial target once for all Children. */
+  containsAt(point: ContentPoint, view?: number, spatialId?: string): boolean {
+    if (spatialId === this.id) return true
     const localPoint = this.toLocalPoint(point)
     if (!localPoint) return false
     for (const shape of this.shapeMap.values()) {
       if ((view === undefined || this.canvas.getLayerView(shape.layer) === view) &&
-          shape.contains(localPoint)) return true
+          shape.containsImmediate(localPoint)) return true
     }
     return false
   }
@@ -300,13 +311,16 @@ export class StayInstantChild<T extends InstantShape = InstantShape> {
     return () => {}
   }
 
+  /** @internal Keep part names alongside the original draw order. */
+  forEachLayerShape(layer: number, visit: (shape: T, name: string) => void) {
+    this.shapeMap.forEach((shape, name) => {
+      if (shape.layer === layer) visit(shape, name)
+    })
+  }
+
   getShapes(layer: number): T[] {
     const shapes: T[] = []
-    this.shapeMap.forEach((shape) => {
-      if (shape.layer === layer) {
-        shapes.push(shape)
-      }
-    })
+    this.forEachLayerShape(layer, (shape) => shapes.push(shape))
     return shapes
   }
 
@@ -376,6 +390,7 @@ export class StayInstantChild<T extends InstantShape = InstantShape> {
         shape.parent = undefined
       }
     })
+    this.canvas.discardSpatial((id, name) => id === this.id && !nextShapeMap.has(name))
     this.shapeMap = nextShapeMap
     previousLayers.forEach((layer) => this.updatedLayers.add(layer))
   }

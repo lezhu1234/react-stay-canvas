@@ -105,13 +105,13 @@ class Diamond extends InstantShape {
   }
 
   update(props: Partial<DiamondProps>) {
-    this.x = props.x ?? this.x
-    this.y = props.y ?? this.y
-    this.halfWidth = props.halfWidth ?? this.halfWidth
-    this.halfHeight = props.halfHeight ?? this.halfHeight
-    this.area = this.halfWidth * this.halfHeight * 2
-    this.applyUpdate(props)
-    return this
+    return this.applyUpdate(props, () => {
+      this.x = props.x ?? this.x
+      this.y = props.y ?? this.y
+      this.halfWidth = props.halfWidth ?? this.halfWidth
+      this.halfHeight = props.halfHeight ?? this.halfHeight
+      this.area = this.halfWidth * this.halfHeight * 2
+    })
   }
 }
 ```
@@ -158,15 +158,7 @@ Hit testing should be:
 
 ## Updates and dirty layers
 
-Assigning geometry fields does not notify the renderer. A custom `update()` must call `applyUpdate(props)` after changing its fields:
-
-```ts
-update(props: Partial<DiamondProps>) {
-  // update this Shape's geometry
-  this.applyUpdate(props)
-  return this
-}
-```
+Assigning geometry fields does not notify the renderer. The diamond above passes a synchronous geometry callback to `applyUpdate(props, updateGeometry)`. Rejected layers skip the callback. On success the callback updates the coordinates and area before the owning Child receives a single notification. Existing single-argument calls to `applyUpdate(props)` still work.
 
 `applyUpdate()` merges `layer`, `zIndex`, zoom fields, `state`, `stateDrawFuncMap`, `strokeConfig`, and `fillConfig`, then reports both the previous and current layer through `parent.onChildShapeChange()`. The owning Child dirties one layer for same-layer updates and both layers for a layer change. It does not merge `globalConfig` or `shapeStore`. Omitting `applyUpdate()` can leave data updated while the screen remains stale.
 

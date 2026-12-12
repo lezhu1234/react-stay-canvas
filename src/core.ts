@@ -54,6 +54,7 @@ export type {
   EnvironmentMapProps,
 } from "./stay/webgl2/environmentMap"
 export { PerspectiveCamera } from "./stay/webgl2/perspectiveCamera"
+export { projectWorldPoint, viewRay } from "./stay/webgl2/projection"
 export { StayWebGLChild } from "./stay/webgl2/stayWebGLChild"
 export type { StayWebGLChildProps } from "./stay/webgl2/stayWebGLChild"
 export type {

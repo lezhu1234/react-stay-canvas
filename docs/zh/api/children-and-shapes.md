@@ -115,6 +115,8 @@ interface CanvasGlobalProps {
 | 类型 | 必填几何/内容 | 特有可选属性 |
 | --- | --- | --- |
 | `Rectangle` | `x`, `y`, `width`, `height` | `filter` |
+| `SpatialBox` | `x`, `y`, `width`, `height` | `depth`、`yaw`、`pitch`、`shade`、`intersect` |
+| `ViewportBackground` | 无 | 使用通用填充样式 |
 | `Circle` | `x`, `y`, `radius` | — |
 | `Line` | `x1`, `y1`, `x2`, `y2` | — |
 | `StayText` | `x`, `y`, `text` | `font`, `decoration`, `border`, `offsetXRatio`, `offsetYRatio`, `textBaseline`, `textAlign`, `autoTransitionDiffText` |
@@ -123,7 +125,7 @@ interface CanvasGlobalProps {
 | `Path` | `points` | — |
 | `Polygon` | `points` | `fillRule`、`filter` |
 
-全部构造参数还可包含通用 `ShapeProps`；动画 Shape `Rectangle`、`Line`、`StayText` 和 `StayImage` 还可包含 `transition`。
+所有构造函数都接受通用的 `ShapeProps`。动画图形还接受 `transition`，例如 `Rectangle` 和 `SpatialBox`。
 
 `Path` 是基于原生 Canvas 的中心线描边，不是可填充面积。宽度只由 `strokeConfig.lineWidth` 决定；`fillConfig` 不属于 `PathAttr`。默认端帽和连接样式为圆形，显式传入的 Canvas 描边配置会被保留。
 
@@ -152,6 +154,20 @@ interface CanvasGlobalProps {
 | `durationMs` | `number` | 到达当前关键帧的插值时长 |
 | `delayMs` | `number` | 插值前保持上一帧的时长 |
 
+### SpatialBox 与自定义三维绘制
+
+`new SpatialBox({ x, y, width, height })` 将实心长方体正交投影到给定的布局矩形。盒心是世界原点。`depth` 默认为初始宽度，`yaw` 和 `pitch` 用弧度，默认分别为 0.42 和 0.32。使用 `fillConfig` 设置颜色和透明度。零尺寸或完全透明时不绘制。盒子只绘制填充面，独立合成的盒子没有共用深度缓冲。
+
+给同一个 Child 的同名部件提供两个 `SpatialBox` 端点即可沿用时间线插值。可传 `shade` 改写面颜色、传 `intersect` 接管射线求交，或在回调中调用 `shadeSpatialBoxFace` 和 `intersectSpatialBox`。需要完全控制过渡时，使用 `ShapeTransitionRegistry` 注册采样模块。
+
+包外 Shape 与内置盒子共用公开协议。覆盖 `isSpatial()` 返回 `true`，在绘制中调用 `props.presentSpatial?.({ viewProjection, viewport, intersect })`。`viewport` 是 Shape 局部矩形。回调只保留本次画出的几何，用 `{ near, far }` 线段求最近的世界交点，未命中返回 `undefined`。画布在成功绘制后接纳记录，离屏输出只需画图。
+
+组合形状可覆盖 `containsImmediate(point)`，只查询其二维子部件。
+
+三维部件支持同一图层内的前叠（`globalConfig.gco: "source-over"`，默认）和后叠（`destination-over`）。其他三维合成模式在绘制时抛出 `RangeError`。二维和三维图形的后叠都只填补本层已有图形未遮挡的位置，保存时上层仍位于下层之前。
+
+组合形状在本层向后绘制子部件时，覆盖 `requiresIsolatedCapture()`。返回 `super.requiresIsolatedCapture() || parts.some(part => part.requiresIsolatedCapture())`，让区域输出按需独立合成该层。
+
 ## ShapeDrawProps
 
 | 字段 | 类型 | 说明 |
@@ -177,6 +193,8 @@ abstract getBound(): Rect
 ```
 
 基类提供 `contains()` 的边界框实现、`getCenterPoint()`、`applyUpdate()`、缩放坐标辅助以及样式应用。非矩形几何应覆盖 `contains()`。
+
+`applyUpdate(props, updateGeometry?)` 在图层检查通过后、通知所属 Child 之前同步执行可选的几何更新。`Rectangle`、`Polygon` 和 `SpatialBox` 使用相同的公开方法。
 
 ## AnimatedShape 额外协议
 

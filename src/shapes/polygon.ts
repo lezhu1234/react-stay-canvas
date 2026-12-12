@@ -181,12 +181,13 @@ export class Polygon extends InstantShape {
   }
 
   update({ points, fillRule, filter, ...props }: Partial<PolygonAttr>) {
-    if (points !== undefined) this.points = ownPoints(points)
-    this.fillRule = fillRule ?? this.fillRule
-    this.filter = filter ?? this.filter
-    this.applyUpdate(props)
-    this.updateGeometry()
-    return this
+    const nextPoints = points === undefined ? this.points : ownPoints(points)
+    return this.applyUpdate(props, () => {
+      this.points = nextPoints
+      this.fillRule = fillRule ?? this.fillRule
+      this.filter = filter ?? this.filter
+      this.updateGeometry()
+    })
   }
 
   zoom(zoomScale: number) {

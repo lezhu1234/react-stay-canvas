@@ -105,13 +105,13 @@ class Diamond extends InstantShape {
   }
 
   update(props: Partial<DiamondProps>) {
-    this.x = props.x ?? this.x
-    this.y = props.y ?? this.y
-    this.halfWidth = props.halfWidth ?? this.halfWidth
-    this.halfHeight = props.halfHeight ?? this.halfHeight
-    this.area = this.halfWidth * this.halfHeight * 2
-    this.applyUpdate(props)
-    return this
+    return this.applyUpdate(props, () => {
+      this.x = props.x ?? this.x
+      this.y = props.y ?? this.y
+      this.halfWidth = props.halfWidth ?? this.halfWidth
+      this.halfHeight = props.halfHeight ?? this.halfHeight
+      this.area = this.halfWidth * this.halfHeight * 2
+    })
   }
 }
 ```
@@ -158,15 +158,7 @@ commonDraw → stroke（如果描边不透明）→ fill（如果填充不透明
 
 ## 更新与脏层
 
-几何 setter 本身不会自动通知渲染器。自定义 `update()` 必须在字段赋值后调用 `applyUpdate(props)`：
-
-```ts
-update(props: Partial<DiamondProps>) {
-  // 更新自己的几何字段
-  this.applyUpdate(props)
-  return this
-}
-```
+修改几何字段不会自动通知渲染器。上面的菱形通过 `applyUpdate(props, updateGeometry)` 同步更新几何。图层检查未通过时，回调不会执行。检查通过后，回调先更新坐标和面积，所属 Child 随后收到一次通知，能读到新的几何。已有的 `applyUpdate(props)` 单参数调用仍然有效。
 
 `applyUpdate()` 会合并 `layer`、`zIndex`、缩放字段、`state`、`stateDrawFuncMap`、`strokeConfig` 和 `fillConfig`，并通过 `parent.onChildShapeChange()` 上报修改前后的 layer。所属 Child 会为同层更新标记一个 layer，换层时标记新旧两个 layer。它不会合并 `globalConfig` 或 `shapeStore`。遗漏 `applyUpdate()` 时，数据可能已经变化，但屏幕仍不更新。
 

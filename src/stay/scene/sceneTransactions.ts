@@ -191,6 +191,11 @@ export class CanvasSceneTransactions implements SceneTransactions {
     if (update !== this.#current || update.state !== "new") throw new Error("Scene step is stale")
   }
 
+  /** Handoff draws parts of the old scene that the new timeline no longer owns. */
+  isExitingPart(child: StayAnimatedChild, name: string): boolean {
+    return !!this.#handoff?.sources.get(child.id)?.has(name) && !child.hasSlice(name)
+  }
+
   renderingExits(): StayAnimatedChild[] {
     return [...(this.#handoff?.exiting.values() ?? [])]
   }
@@ -244,7 +249,7 @@ export class CanvasSceneTransactions implements SceneTransactions {
       child.retainTimelineShapes(shapes)
       retained.push(child)
     }
-    this.children.replaceWhere((child) => child instanceof StayAnimatedChild, retained)
+    this.#replaceAnimatedChildren(retained)
     this.#timelineEndTimeMs = 0
     this.resetCurrentSample()
     this.#transition = undefined
@@ -419,7 +424,7 @@ export class CanvasSceneTransactions implements SceneTransactions {
       if (update.state !== "queued" || update !== this.#current) {
         throw new Error(`Scene preparation is ${update.state}`)
       }
-      this.children.replaceWhere((child) => child instanceof StayAnimatedChild, next.children)
+      this.#replaceAnimatedChildren(next.children)
       this.renderer.forceUpdateAllLayers()
       const exitingLeases = [
         ...(this.#handoff?.exitingLeases ?? []),
@@ -524,6 +529,14 @@ export class CanvasSceneTransactions implements SceneTransactions {
         ([name, shape]) => [name, shape.copy() as AnimatedShape]
       )
     )
+  }
+
+  #replaceAnimatedChildren(next: readonly StayAnimatedChild[]) {
+    this.children.replaceWhere((child) => child instanceof StayAnimatedChild, next)
+    this.canvas.discardSpatial((id, name) => {
+      const child = this.children.get(id)
+      return !child || (child instanceof StayAnimatedChild && !child.shapeFramesMap.has(name))
+    })
   }
 
   #animatedChildren(): StayAnimatedChild[] {

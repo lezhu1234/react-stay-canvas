@@ -13,6 +13,8 @@ Shape 负责几何、绘制、命中和自身状态；Child 负责把一个或�
 | Shape | 主要参数 | 默认命中 | 关键帧插值 | 说明 |
 | --- | --- | --- | --- | --- |
 | `Rectangle` | `x`、`y`、`width`、`height` | 是 | 是 | `x`、`y` 表示左上角 |
+| `SpatialBox` | `x`、`y`、`width`、`height`、`depth` | 是，按已绘制的表面 | 是 | 正交投影适配布局矩形，深度默认为初始宽度 |
+| `ViewportBackground` | `fillConfig` | 否 | 是 | 覆盖整个二维画布，内容边界为空 |
 | `Circle` | `x`、`y`、`radius` | 是 | 否 | 使用普通坐标进行圆形半径命中 |
 | `Line` | `x1`、`y1`、`x2`、`y2` | 否 | 是 | 可用 `nearPoint` 做自定义线段命中 |
 | `StayText` | `x`、`y`、`text`、`font` | 否 | 是 | `(x, y)` 始终是由 `textAlign` 和 `textBaseline` 定义的 Canvas 文字锚点 |
@@ -308,7 +310,7 @@ tools.progress({
 
 ## 动画约束
 
-- 只有继承 `AnimatedShape` 并实现插值协议的 Shape 才能进入时间线。当前内置支持 `Rectangle`、`Line`、`StayText` 和 `StayImage`。
+- 只有继承 `AnimatedShape` 并实现插值协议的 Shape 才能进入时间线。上表列出了各内置图形的插值支持。即使两个端点相同，自定义过渡也能在中间改变画面。引擎通过采样图形的 `sameAs()` 判断是否需要重画。
 - 关键帧加入后，不要直接修改关键帧 Shape。运行时会警告，缓存和插值结果也可能不符合预期；需要变化时应创建新的关键帧。
 - `StayAnimatedChild` 不参与 `log()`、`undo()`、`redo()`。历史快照只能保存某一时刻的静态形状，无法无损恢复整条时间线。
 - 静态 Child 可以与动画 Child 共存。`tools.progress()` 会跳过静态 Child，`tools.log()` 会跳过动画 Child。

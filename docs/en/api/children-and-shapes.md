@@ -115,6 +115,8 @@ interface CanvasGlobalProps {
 | Type | Required geometry/content | Type-specific optional fields |
 | --- | --- | --- |
 | `Rectangle` | `x`, `y`, `width`, `height` | `filter` |
+| `SpatialBox` | `x`, `y`, `width`, `height` | `depth`, `yaw`, `pitch`, `shade`, `intersect` |
+| `ViewportBackground` | None | Uses the common fill style |
 | `Circle` | `x`, `y`, `radius` | — |
 | `Line` | `x1`, `y1`, `x2`, `y2` | — |
 | `StayText` | `x`, `y`, `text` | `font`, `decoration`, `border`, `offsetXRatio`, `offsetYRatio`, `textBaseline`, `textAlign`, `autoTransitionDiffText` |
@@ -123,7 +125,7 @@ interface CanvasGlobalProps {
 | `Path` | `points` | — |
 | `Polygon` | `points` | `fillRule`, `filter` |
 
-Every constructor also accepts common `ShapeProps`. The animated built-ins `Rectangle`, `Line`, `StayText`, and `StayImage` additionally accept `transition`.
+Every constructor accepts common `ShapeProps`. Animated shapes such as `Rectangle` and `SpatialBox` also accept `transition`.
 
 `Path` is a native stroked centerline rather than a fillable area. Its width comes only from `strokeConfig.lineWidth`; `fillConfig` is not part of `PathAttr`. It defaults to round caps and joins while preserving explicitly supplied Canvas stroke settings.
 
@@ -152,6 +154,20 @@ Every constructor also accepts common `ShapeProps`. The animated built-ins `Rect
 | `durationMs` | `number` | Interpolation time arriving at the current frame |
 | `delayMs` | `number` | Time to hold the previous frame before interpolation |
 
+### SpatialBox and custom spatial drawing
+
+`new SpatialBox({ x, y, width, height })` fits an orthographic projection of a solid box into a layout rectangle. The box is centered at the world origin. Depth defaults to the initial width. The camera angles `yaw` and `pitch` default to 0.42 and 0.32 radians. Set color and opacity through `fillConfig`. Empty or fully transparent boxes do not paint. Boxes draw filled faces only. Separately composited boxes have independent projections and no shared depth buffer.
+
+Provide two `SpatialBox` endpoints under the same Child ID and part name for automatic interpolation. Override `shade` for face colors and `intersect` for ray hits. Both callbacks can reuse the defaults `shadeSpatialBoxFace` and `intersectSpatialBox`. Register a sampling module with `ShapeTransitionRegistry` to control the entire transition.
+
+Custom Shapes use the same public hooks as the built-in box. Return `true` from `isSpatial()` and call `props.presentSpatial?.({ viewProjection, viewport, intersect })` while painting. The viewport is a Shape-local rectangle. Capture only the drawn geometry in the intersection callback. Return the nearest world point on the `{ near, far }` segment or `undefined`. Only a successful layer pass replaces the previous records. Offscreen output only draws.
+
+Composite shapes can implement `containsImmediate(point)` to query only their 2D components.
+
+Spatial parts support `globalConfig.gco` values `source-over` (default) and `destination-over`. Other spatial compositing modes throw a `RangeError` when drawn. For both 2D and spatial shapes, a back draw goes behind prior draws on the same layer. Upper layers stay above lower layers in captures.
+
+Composites that place parts behind other content on their layer can override `requiresIsolatedCapture()`. Return `super.requiresIsolatedCapture() || parts.some(part => part.requiresIsolatedCapture())` so region captures isolate that layer when needed.
+
 ## ShapeDrawProps
 
 | Field | Type | Meaning |
@@ -177,6 +193,8 @@ abstract getBound(): Rect
 ```
 
 The base class provides rectangular `contains()`, `getCenterPoint()`, `applyUpdate()`, coordinate helpers for zoom, and style application. Non-rectangular geometry should override `contains()`.
+
+`applyUpdate(props, updateGeometry?)` runs the optional geometry callback synchronously after layer validation and before notifying the owning Child. `Rectangle`, `Polygon` and `SpatialBox` use this same public method.
 
 ## Additional AnimatedShape protocol
 

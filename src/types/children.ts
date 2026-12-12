@@ -44,6 +44,8 @@ export interface UpdateStayChildProps<T> {
 export type ChildSortFunction = (a: StayInstantChild, b: StayInstantChild) => number
 
 export interface getContainPointChildrenProps {
+  /** Restrict the query to one view. Spatial queries use the primary view by default. */
+  view?: number
   selector: string | string[] | ((child: StayInstantChild) => boolean)
   point: ContentPoint
   returnFirst?: boolean | undefined

@@ -33,7 +33,7 @@ import { infixExpressionParser } from "../utils/selectors"
 import { StayAnimatedChild } from "./children/stayAnimatedChild"
 import { isStayInstantChild, isStayWebGLChild } from "./children/stayChild"
 import { StayInstantChild } from "./children/stayInstantChild"
-import { stayInstantChildPointHits } from "./children/stayInstantChildRuntime"
+import { includesPointerCandidate, stayInstantChildPointHits } from "./children/stayInstantChildRuntime"
 import {
   diffHistoryChild,
   materializeHistoryShapes,
@@ -406,8 +406,10 @@ export function stayTools<Origin>(this: Stay<any, any, Origin>): StayTools<Origi
         )
       }
     },
+    pickSpatial: (point: ViewPoint, view?: number) => this.root.pickSpatial(point, view),
     getContainPointChildren: <T extends InstantShape = InstantShape>({
       point,
+      view,
       selector,
       sortBy,
       returnFirst = false,
@@ -425,8 +427,11 @@ export function stayTools<Origin>(this: Stay<any, any, Origin>): StayTools<Origi
         sortBy
       )
 
+      const spatial = includesPointerCandidate(selectorChildren, this.rootChild)
+        ? this.root.pickSpatialAtContent(point, view)
+        : undefined
       let hitChildren: StayInstantChild[] = selectorChildren.filter((c: StayInstantChild) =>
-        stayInstantChildPointHits.contains(c, point)
+        stayInstantChildPointHits.contains(c, point, view, spatial?.childId)
       )
 
       if (!withRoot) {

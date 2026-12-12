@@ -1,6 +1,5 @@
 import { AnimatedShape } from "../../shapes/animatedShape"
 import type {
-  FrameBoundInfo,
   ProgressBound,
   ShapeBound,
   StayShapeTransitionConfig,
@@ -54,7 +53,8 @@ export class StayAnimatedChild<
   >()
   private intermidateShapeCacheSize = 10
 
-  private frameMapInfo: Map<string, FrameBoundInfo<T>> = new Map<string, FrameBoundInfo<T>>()
+  // Scene handoffs also need samples for unpainted layout surfaces.
+  private sampledShapes = new Map<string, T>()
   // Only append-owned slices need an end time. Legacy edits invalidate it.
   private stepSliceEnds = new WeakMap<T[], number>()
   constructor(props: StayAnimatedChildProps<T>) {
@@ -182,23 +182,33 @@ export class StayAnimatedChild<
 
   /** @internal Includes unpainted layout surfaces in the current native projection. */
   currentShape(name: string): T | undefined {
-    return this.shapeMap.get(name) ?? this.frameMapInfo.get(name)?.shape
+    return this.shapeMap.get(name) ?? this.sampledShapes.get(name)
   }
 
   /** @internal Handoff overrides the displayed projection, including its owner surfaces. */
   applyCurrentProjection(shapes: ReadonlyMap<string, T>): void {
     const visible = new Map<string, T>()
-    const currentFrameMapInfo = new Map<string, FrameBoundInfo<T>>()
+    const samples = new Map<string, T>()
     shapes.forEach((shape, name) => {
       shape.parent = this
       if (shape.shouldFill() || shape.shouldStroke()) visible.set(name, shape)
-      const info = this.frameMapInfo.get(name)
-      currentFrameMapInfo.set(name, info ? { ...info, shape } : {
-        beforeTime: 0, afterTime: 0, beforeShape: shape, afterShape: shape, ratio: 0, shape,
-      })
+      samples.set(name, shape)
     })
-    this.frameMapInfo = currentFrameMapInfo
+    this.sampledShapes = samples
     this.shapeMap = visible
+  }
+
+  private markSampleLayers(name: string, shape: T) {
+    const previous = this.sampledShapes.get(name)
+    // Replacing a slice invalidates its sample before its old projection disappears.
+    const previousLayer = previous?.layer ?? this.shapeMap.get(name)?.layer
+    if (previousLayer !== undefined && previousLayer !== shape.layer) {
+      this.updatedLayers.add(previousLayer)
+    } else if (previous === shape || previous?.sameAs(shape)) {
+      // Only the actual sample can tell whether a custom transition moved.
+      return
+    }
+    this.updatedLayers.add(shape.layer)
   }
 
   setCurrentTime({ time, bound }: SetShapeChildCurrentTime) {
@@ -208,60 +218,26 @@ export class StayAnimatedChild<
       bound.beforeMs = temp
     }
 
-    const currentShapeMap = new Map<string, T>()
-    const currentFrameMapInfo = new Map<string, FrameBoundInfo<T>>()
-
-    // Helper functions to improve readability
-    const hasFrameBoundInfoChanged = (
-      currentInfo: FrameBoundInfo<T>,
-      lastInfo?: FrameBoundInfo<T>
-    ) => {
-      // If no previous info exists, we need to update
-      if (!lastInfo) return true
-
-      // Check if both time AND shape changed for the "before" state
-      const beforeStateChanged = () =>
-        lastInfo.beforeTime !== currentInfo.beforeTime &&
-        !lastInfo.beforeShape.sameAs(currentInfo.beforeShape)
-
-      // Check if both time AND shape changed for the "after" state
-      const afterStateChanged = () =>
-        lastInfo.afterTime !== currentInfo.afterTime &&
-        !lastInfo.afterShape.sameAs(currentInfo.afterShape)
-
-      // Check if ratio changed when before and after shapes are different
-      const ratioChanged = () =>
-        !lastInfo.beforeShape.sameAs(lastInfo.afterShape) && lastInfo.ratio !== currentInfo.ratio
-
-      return beforeStateChanged() || afterStateChanged() || ratioChanged()
-    }
-    const updateCurrentShape = (name: string, frameBoundInfo: FrameBoundInfo<T>) => {
-      const { shape } = frameBoundInfo
-
-      shape.parent = this
-
-      // ignore unvisiable shape
-      if (shape.shouldStroke() || shape.shouldFill()) {
-        currentShapeMap.set(name, shape)
-      }
-
-      const lastFrameBoundInfo = this.frameMapInfo.get(name)
-      const previousLayer = lastFrameBoundInfo?.shape.layer
-      const layerChanged = previousLayer !== undefined && previousLayer !== shape.layer
-
-      if (hasFrameBoundInfoChanged(frameBoundInfo, lastFrameBoundInfo) || layerChanged) {
-        if (layerChanged) this.updatedLayers.add(previousLayer)
-        this.updatedLayers.add(shape.layer)
-      }
-      currentFrameMapInfo.set(name, frameBoundInfo)
-    }
+    const visible = new Map<string, T>()
+    const samples = new Map<string, T>()
 
     this.shapeFramesMap.forEach((slice, name) => {
-      updateCurrentShape(name, this.sampleSliceFrame(slice, time, bound))
+      const shape = this.sampleSliceFrame(slice, time, bound)
+      shape.parent = this
+      if (shape.shouldStroke() || shape.shouldFill()) {
+        visible.set(name, shape)
+      }
+      this.markSampleLayers(name, shape)
+      samples.set(name, shape)
     })
 
-    this.frameMapInfo = currentFrameMapInfo
-    this.shapeMap = currentShapeMap
+    // A refresh between timeline replacement and sampling can consume the
+    // original invalidation while the previous projection is still on screen.
+    if (!this.sampledShapes.size) {
+      this.shapeMap.forEach(shape => this.updatedLayers.add(shape.layer))
+    }
+    this.sampledShapes = samples
+    this.shapeMap = visible
   }
 
   private resolveSliceInterval(slice: T[], time: number, bound?: ProgressBound) {
@@ -296,7 +272,7 @@ export class StayAnimatedChild<
     }
   }
 
-  private sampleSliceFrame(slice: T[], time: number, bound?: ProgressBound): FrameBoundInfo<T> {
+  private sampleSliceFrame(slice: T[], time: number, bound?: ProgressBound): T {
     const { beforeTime, afterTime, beforeShape, afterShape, transitionType, holdsTimelineFrame } =
       this.resolveSliceInterval(slice, time, bound)
 
@@ -310,30 +286,27 @@ export class StayAnimatedChild<
       throw new Error("time must be less than afterTime")
     }
 
-    const ratio = holdsTimelineFrame ? 0 : (time - beforeTime) / (afterTime - beforeTime + 1e-9)
-    let shape: T
     if (holdsTimelineFrame || beforeTime === afterTime || time === afterTime) {
-      shape = afterShape
-    } else if (time === beforeTime) {
-      shape = beforeShape
-    } else {
-      shape = afterShape.intermediateState(beforeShape, afterShape, ratio, transitionType) as T
+      return afterShape
     }
-    return { beforeTime, afterTime, beforeShape, afterShape, ratio, shape }
+    if (time === beforeTime) return beforeShape
+
+    const ratio = (time - beforeTime) / (afterTime - beforeTime + 1e-9)
+    return afterShape.intermediateState(beforeShape, afterShape, ratio, transitionType) as T
   }
 
   /** @internal Projects a timeline and returns the matching restoration step. */
   override beginCurrentTimeProjection(props: SetShapeChildCurrentTime): () => void {
     const previousShapeMap = this.shapeMap
-    const previousFrameMapInfo = this.frameMapInfo
+    const previousSamples = this.sampledShapes
     const previousUpdatedLayers = this.updatedLayers
     const restore = () => {
       this.shapeMap = previousShapeMap
-      this.frameMapInfo = previousFrameMapInfo
+      this.sampledShapes = previousSamples
       this.updatedLayers = previousUpdatedLayers
     }
 
-    this.frameMapInfo = new Map(previousFrameMapInfo)
+    // setCurrentTime replaces the sample map but adds dirty layers in place.
     this.updatedLayers = new Set(previousUpdatedLayers)
     try {
       this.setCurrentTime(props)
@@ -449,7 +422,7 @@ export class StayAnimatedChild<
     this.totalDurationMs = Math.max(this.totalDurationMs, this.getSliceTotalDurationMs(name))
     const currentShape = this.shapeMap.get(name)
     if (currentShape) this.updatedLayers.add(currentShape.layer)
-    this.frameMapInfo.delete(name)
+    this.sampledShapes.delete(name)
   }
 
   /** @internal Prepares only new keyframes; no existing timeline is copied or changed. */
@@ -490,7 +463,7 @@ export class StayAnimatedChild<
       this.totalDurationMs = Math.max(previousDuration, endTimeMs)
       return () => { this.totalDurationMs = previousDuration }
     }
-    const previousInfo = this.frameMapInfo
+    const previousSamples = this.sampledShapes
     const previousLayers = this.updatedLayers
     const previousSlices = new Map([...additions.keys()].map((name) => {
       const slice = this.shapeFramesMap.get(name)
@@ -509,11 +482,11 @@ export class StayAnimatedChild<
         }
       })
       this.totalDurationMs = previousDuration
-      this.frameMapInfo = previousInfo
+      this.sampledShapes = previousSamples
       this.updatedLayers = previousLayers
     }
     try {
-      this.frameMapInfo = new Map(previousInfo)
+      this.sampledShapes = new Map(previousSamples)
       this.updatedLayers = new Set(previousLayers)
       additions.forEach((frames, name) => {
         const slice = this.shapeFramesMap.get(name)
@@ -521,7 +494,7 @@ export class StayAnimatedChild<
         if (slice) slice.push(...frames)
         else this.shapeFramesMap.set(name, accepted)
         this.stepSliceEnds.set(accepted, endTimeMs)
-        this.frameMapInfo.delete(name)
+        this.sampledShapes.delete(name)
         const current = this.shapeMap.get(name)
         if (current) this.updatedLayers.add(current.layer)
         frames.forEach((frame) => this.updatedLayers.add(frame.layer))
@@ -548,7 +521,7 @@ export class StayAnimatedChild<
       this.updatedLayers.add(currentShape.layer)
     }
     this.shapeFramesMap.set(name, compiledFrames)
-    this.frameMapInfo.delete(name)
+    this.sampledShapes.delete(name)
     this.refreshTotalDurationMs()
   }
 
@@ -560,7 +533,7 @@ export class StayAnimatedChild<
 
     this.getLayers().forEach((layer) => this.updatedLayers.add(layer))
     this.shapeFramesMap = compiledTimeline
-    this.frameMapInfo = new Map()
+    this.sampledShapes = new Map()
     this.refreshTotalDurationMs()
   }
 
@@ -573,7 +546,7 @@ export class StayAnimatedChild<
       this.updatedLayers.add(shape.layer)
     })
     this.shapeFramesMap = frames
-    this.frameMapInfo = new Map()
+    this.sampledShapes = new Map()
     this.totalDurationMs = 0
     this.setCurrentTime({ time: 0 })
   }

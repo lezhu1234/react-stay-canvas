@@ -4,7 +4,8 @@ import type { Area } from "../../types/geometry"
 import { fitRect } from "../../utils/geometry"
 import { executeCanvas2DRenderPlan } from "./canvas2DExecutor"
 import { resolveCanvas2DProjectiveQuality } from "./canvas2DProjectiveQuality"
-import { createLayerRenderPlan } from "./renderPlan"
+import { createRasterSurface } from "./projectiveRaster"
+import { createLayerRenderPlan, type RenderItem } from "./renderPlan"
 
 function prepareRegionContext(
   context: DrawCanvasContext,
@@ -25,8 +26,6 @@ function prepareRegionContext(
  * Content area maps once into the fitted output rectangle, where clipping is applied;
  * output pixels are not View coordinates. Optional time sampling restores each live
  * projection afterward; callers choose content and time without supplying a second renderer.
- * Preserving behavior is no reason to ignore or copy existing contract/quality
- * defects; report them and ask about repair unless already authorized (AGENTS.md).
  */
 export function renderRegionToSurface<T extends HTMLCanvasElement | OffscreenCanvas>(
   surface: T,
@@ -46,26 +45,35 @@ export function renderRegionToSurface<T extends HTMLCanvasElement | OffscreenCan
         restoreProjections.push(child.beginCurrentTimeProjection({ time: progress }))
       })
     }
-    const items = Array.from({ length: canvas.layerCount }, (_, layerIndex) =>
-      createLayerRenderPlan(children, layerIndex).items).flat()
-    context.save()
-    try {
-      prepareRegionContext(context, area, targetSize)
-      executeCanvas2DRenderPlan({
-        context, items, getNow: () => now,
-        width: canvas.width, height: canvas.height, forceDraw: true,
-        getProjectiveQuality: ({ projection }) => {
-          if (!projection) throw new Error("projective quality requires a projective RenderItem")
-          return resolveCanvas2DProjectiveQuality({
-            mapping: projection.mapping,
+    const drawLayer = (context: DrawCanvasContext, items: readonly RenderItem[]) => {
+      context.save()
+      try {
+        prepareRegionContext(context, area, targetSize)
+        executeCanvas2DRenderPlan({
+          context, items, getNow: () => now,
+          width: canvas.width, height: canvas.height, forceDraw: true,
+          getProjectiveQuality: (mapping) => resolveCanvas2DProjectiveQuality({
+            mapping,
             outputWidth: surface.width, outputHeight: surface.height,
             contentScaleX: targetSize.width / area.width,
             contentScaleY: targetSize.height / area.height,
-          })
-        },
-      })
-    } finally {
-      context.restore()
+          }),
+        })
+      } finally {
+        context.restore()
+      }
+    }
+
+    const layers = Array.from({ length: canvas.layerCount }, (_, index) =>
+      createLayerRenderPlan(children, index).items).filter(items => items.length)
+    for (const [index, items] of layers.entries()) {
+      if (index === 0 || !items.some(({ shape }) => shape.requiresIsolatedCapture())) {
+        drawLayer(context, items)
+        continue
+      }
+      const layer = createRasterSurface(surface, surface.width, surface.height)
+      drawLayer(layer.context, items)
+      context.drawImage(layer.canvas, 0, 0)
     }
     return surface
   } finally {

@@ -1,4 +1,5 @@
-import type { InstantShape } from "../../shapes/instantShape"
+import { projectedPresenter, type ProjectedPresentation } from "./spatialFrame"
+import { FRONT_DRAW, type InstantShape } from "../../shapes/instantShape"
 import type { DrawCanvasContext } from "../../types/canvas"
 import type { FiniteProjectiveMapping } from "../transforms/projective2D"
 
@@ -17,6 +18,7 @@ interface ProjectiveRasterProps {
   readonly width: number
   readonly height: number
   readonly forceDraw?: boolean
+  readonly spatial?: ProjectedPresentation
 }
 
 export function positiveInteger(value: number, name: string) {
@@ -52,9 +54,9 @@ export function resolveProjectiveRasterSpec(
 }
 
 export function assertProjectiveShapeCanRasterize(shape: InstantShape) {
-  // Destination-dependent composition cannot be reproduced inside an isolated
-  // Shape raster. Both Canvas2D and WebGL share this compatibility boundary.
-  if (shape.globalConfig.gco !== "source-over") {
+  // Spatial draws validate their own composition in InstantShape.draw. Only
+  // planar shapes have an extra restriction specific to projective placement.
+  if (shape.globalConfig.gco !== FRONT_DRAW && !shape.isSpatial()) {
     throw new RangeError(
       "projective rendering currently supports source-over Shapes"
     )
@@ -96,6 +98,7 @@ export function rasterizeProjectiveShape({
   width,
   height,
   forceDraw,
+  spatial,
 }: ProjectiveRasterProps) {
   assertProjectiveShapeCanRasterize(shape)
   const surface = createRasterSurface(targetCanvas, spec.width, spec.height)
@@ -111,13 +114,16 @@ export function rasterizeProjectiveShape({
       -localDomain.x * spec.scale,
       -localDomain.y * spec.scale
     )
+    const group = spatial && projectedPresenter(spatial, surface.context)
     shape.draw({
       context: surface.context,
       now,
       width,
       height,
       forchDraw: forceDraw,
+      presentSpatial: group?.presentSpatial,
     })
+    group?.commit()
   } finally {
     surface.context.restore()
   }

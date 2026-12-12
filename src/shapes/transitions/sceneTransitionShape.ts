@@ -75,6 +75,20 @@ export class SceneTransitionShape extends AnimatedShape {
     }
   }
 
+  override isSpatial(): boolean {
+    return this.components.some(({ shape }) => shape.isSpatial())
+  }
+
+  override requiresIsolatedCapture(): boolean {
+    return super.requiresIsolatedCapture() ||
+      this.components.some(({ shape }) => shape.requiresIsolatedCapture())
+  }
+
+  override containsImmediate(point: PointType): boolean {
+    return this.components.some((component) =>
+      componentIsVisible(component) && component.shape.containsImmediate(point))
+  }
+
   override contains(point: PointType): boolean {
     return this.components.some((component) =>
       componentIsVisible(component) && component.shape.contains(point))

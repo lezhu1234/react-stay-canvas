@@ -13,6 +13,7 @@ import {
 import { executeCanvas2DRenderPlan } from "./rendering/canvas2DExecutor"
 import { resolveCanvas2DProjectiveQuality } from "./rendering/canvas2DProjectiveQuality"
 import { createLayerRenderPlan } from "./rendering/renderPlan"
+import { SpatialFrame } from "./rendering/spatialFrame"
 import { ChildLayerScheduler } from "./rendering/childLayerScheduler"
 
 interface DrawLayer {
@@ -57,7 +58,8 @@ export class Renderer {
     coordinates: CoordinateSystem,
     private readonly beforeFrame: (now: number) => void = () => {},
     private readonly frameClock: RendererFrameClock = globalRendererFrameClock(),
-    private readonly coordinatesForView: (view: number) => CoordinateSystem = () => coordinates
+    private readonly coordinatesForView: (view: number) => CoordinateSystem = () => coordinates,
+    private readonly isRemovedPart: (id: string, name: string) => boolean = () => false
   ) {
     this.#layers = Array.from(
       { length: root.layerCount },
@@ -182,20 +184,23 @@ export class Renderer {
       })
     }
 
-    this.root.withLayerFrame(layerIndex, frame.contentToView, (context) => {
+    this.root.renderLayerFrame(layerIndex, frame.contentToView, (context, view) => {
+      let presented: SpatialFrame | undefined
       executeCanvas2DRenderPlan({
+        recordSpatial: (part, behind) => {
+          presented ??= new SpatialFrame(this.coordinatesForView(view), frame)
+          presented.add(part, behind)
+        },
         context,
         items,
         getNow: () => now,
         width: frame.viewBounds.width,
         height: frame.viewBounds.height,
-        getProjectiveQuality: ({ projection }) => {
-          if (!projection) {
-            throw new Error("projective quality requires a projective RenderItem")
-          }
-          return quality(projection.mapping)
-        },
+        getProjectiveQuality: quality,
       })
+      // Exit copies and parts removed by a later draw callback may still have painted.
+      presented?.discard(this.isRemovedPart)
+      return presented
     })
   }
 

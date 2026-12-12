@@ -1,8 +1,11 @@
 import {
   PerspectiveCamera,
   projectivePlacementFromQuad,
+  projectWorldPoint,
+  viewRay,
   type ChildPlacement,
   type Coordinate,
+  type Matrix4,
   type MeshColor,
   type MeshGeometryInput,
   type Rect,
@@ -22,6 +25,7 @@ export const PLANE_GRID_ROWS = 10
 const CAMERA_FIELD_OF_VIEW = Math.PI / 3.4
 const CAMERA_POSITION_X = 4.2
 const CAMERA_NEAR = 0.1
+const CAMERA_FAR = 20
 const COMPACT_GROUND_HEIGHT = -3
 const EXPANDED_GROUND_HEIGHT = -2
 const EXPANDED_LAYOUT_SCALE = 0.87
@@ -32,14 +36,11 @@ const SHORT_SURFACE_REFERENCE_WIDTH = 880
 const SOURCE_FIT_REFERENCE_HEIGHT = 560
 const SOURCE_FIT_REFERENCE_WIDTH = 1200
 const BEVEL_FACE_CORNER_RATIO = 0.28
-const SOURCE_GROUP_CENTER_FRACTION = 0.3
 const STAGE_FLOOR_DROP = 0.65
-const STAGE_PANEL_WORLD_WIDTH = 4.15
-const STAGE_PANEL_WORLD_HEIGHT = 4.15
 const PANEL_LAYOUT = [
-  { centerFraction: 0.185, stageCenterFraction: 0.1308, stageScale: 1, compactDepth: 7.5, depth: 7.25, stageDepth: 6.99, worldWidth: 4.4, stageWorldWidth: STAGE_PANEL_WORLD_WIDTH, worldHeight: 6.2, stageWorldHeight: STAGE_PANEL_WORLD_HEIGHT, yaw: 0.18, stageYaw: 0.58, verticalOffset: 0 },
-  { centerFraction: 0.43, stageCenterFraction: 0.3733, stageScale: 1, compactDepth: 9, depth: 9.2, stageDepth: 7.82, worldWidth: 4.4, stageWorldWidth: STAGE_PANEL_WORLD_WIDTH, worldHeight: 6.2, stageWorldHeight: STAGE_PANEL_WORLD_HEIGHT, yaw: 0.28, stageYaw: 0.7, verticalOffset: 0 },
-  { centerFraction: 0.614, stageCenterFraction: 0.5593, stageScale: 1, compactDepth: 10.7, depth: 11.3, stageDepth: 8.59, worldWidth: 4.4, stageWorldWidth: STAGE_PANEL_WORLD_WIDTH, worldHeight: 6.2, stageWorldHeight: STAGE_PANEL_WORLD_HEIGHT, yaw: 0.38, stageYaw: 0.46, verticalOffset: 0 },
+  { left: 0, right: 0.4, align: 1, compactDepth: 7.5, depth: 7.25, stageDepth: 6.99, yaw: 0.18, stageYaw: 0.58 },
+  { left: 0.428, right: 0.718, align: 0.5, compactDepth: 9, depth: 9.2, stageDepth: 7.82, yaw: 0.28, stageYaw: 0.7 },
+  { left: 0.746, right: 1, align: 0, compactDepth: 10.7, depth: 11.3, stageDepth: 8.59, yaw: 0.38, stageYaw: 0.46 },
 ] as const
 
 const PLANE_TITLE_X_FRACTION: Readonly<Record<PlaneName, number>> = {
@@ -120,6 +121,25 @@ function progressBetween(value: number, start: number, end: number) {
   return Math.min(1, Math.max(0, (value - start) / (end - start)))
 }
 
+function sceneVerticalLayout(height: number) {
+  if (height <= 700) return {
+    consoleHeight: 82, consoleBottom: 12, outputY: 30, outputHeight: 443,
+    gap: Math.min(28, Math.max(4, (height - 240) * 0.2)),
+    outputHeaderHeight: 62, outputGroundGap: 8,
+  }
+  if (height <= 840) return {
+    consoleHeight: 144, consoleBottom: 12, outputY: 96, outputHeight: 460,
+    gap: 20, outputHeaderHeight: 76, outputGroundGap: 36,
+  }
+  const outputHeight = 500
+  // Keep the bottom edge below the horizon even after the panel stops growing.
+  const outputY = Math.round(height * 0.166 + Math.max(0, height / 2 - outputHeight))
+  return {
+    consoleHeight: 162, consoleBottom: 57, outputY,
+    outputHeight, gap: 16, outputHeaderHeight: 70, outputGroundGap: 28,
+  }
+}
+
 /**
  * Defines the installation in the root StayCanvas View space. DOM surfaces may
  * consume this layout as mounting geometry, but DOM measurements must never be
@@ -129,49 +149,25 @@ export function createCoordinateSceneLayout(
   width: number,
   height: number,
 ): CoordinateSceneLayout {
-  const short = height <= 700
-  const mediumHeight = height <= 840
-  const narrow = width <= 1040
+  const {
+    consoleHeight, consoleBottom, outputY, outputHeight, gap, outputHeaderHeight, outputGroundGap,
+  } = sceneVerticalLayout(height)
   const consoleInset = width <= 1100 ? 36 : 90
   const consoleRightInset = width >= 1600 ? 110 : consoleInset
-  const consoleHeight = short ? 82 : mediumHeight ? 144 : 162
-  const consoleBottom = short ? 12 : mediumHeight ? 12 : 57
   const consoleY = height - consoleHeight - consoleBottom
-  const outputWidth = narrow
+  const outputWidth = width <= 1040
     ? width >= 320 ? Math.min(300, width - 48) : 300
     : Math.round(Math.min(560, width * 0.335))
   const outputInset = width >= 1390 ? 0 : 24
-  const outputX = width - outputWidth - outputInset
-  const outputY = short
-    ? 30
-    : mediumHeight
-      ? 96
-      : Math.round(Math.min(166, height * 0.166))
-  const preferredOutputHeight = short
-    ? 443
-    : mediumHeight
-      ? Math.min(460, height - outputY - 176)
-      : 500
-  // Below 260px the resize stress path preserves the last meaningful facade.
-  // At interactive sizes the Output is bounded by the Console, which both
-  // prevents input interception and keeps the front-facing quad below the
-  // camera horizon by a sufficient margin.
-  const outputConsoleGap = short
-    ? Math.min(28, Math.max(4, (height - 240) * 0.2))
-    : 16
-  const outputHeight = height < 260
-    ? 300
-    : Math.max(1, Math.min(
-      preferredOutputHeight,
-      consoleY - outputConsoleGap - outputY,
-    ))
 
   return {
     output: {
-      x: outputX,
+      x: width - outputWidth - outputInset,
       y: outputY,
       width: outputWidth,
-      height: outputHeight,
+      // Keep the facade during resize stress. At interactive sizes leave
+      // the console targets clear and the lower edge below the horizon.
+      height: height < 260 ? 300 : Math.max(1, Math.min(outputHeight, consoleY - gap - outputY)),
     },
     console: {
       x: consoleInset,
@@ -179,8 +175,8 @@ export function createCoordinateSceneLayout(
       width: width - consoleInset - consoleRightInset,
       height: consoleHeight,
     },
-    outputHeaderHeight: short ? 62 : mediumHeight ? 76 : 70,
-    outputGroundGap: short ? 8 : mediumHeight ? 36 : 28,
+    outputHeaderHeight,
+    outputGroundGap,
   }
 }
 
@@ -251,11 +247,8 @@ export function coordinateConsoleControlRects(
   }
 }
 
-function sourceFitScale(width: number, height: number) {
-  // The vertical-FOV camera makes projected pixel size grow with surface height.
-  // Short surfaces therefore use a smaller reference footprint and an explicit
-  // world-scale cap so their on-screen panels stay readable without changing
-  // the logical coordinate domain.
+function sourceHeightScale(width: number, height: number) {
+  // The vertical field of view scales the authored height with the surface.
   const shortSurfaceMix = 1 - progressBetween(height, 450, 550)
   const referenceWidth = SOURCE_FIT_REFERENCE_WIDTH
     + (SHORT_SURFACE_REFERENCE_WIDTH - SOURCE_FIT_REFERENCE_WIDTH) * shortSurfaceMix
@@ -283,17 +276,6 @@ function sourceStageExpansion(width: number, height: number) {
   )
 }
 
-function sourceSlotScale(width: number) {
-  // The root View layout keeps the front-facing Output inside every supported
-  // viewport. Compress the presentation world around its own center so the
-  // three source planes remain a complete sequence beside that endpoint.
-  if (width <= 600) return 1
-  if (width <= 800) return 1 - progressBetween(width, 600, 800) * 0.34
-  if (width <= 1040) return 0.66 + progressBetween(width, 800, 1040) * 0.12
-  if (width <= 1280) return 0.78 + progressBetween(width, 1040, 1280) * 0.04
-  return 0.82 + progressBetween(width, 1280, 1440) * 0.02
-}
-
 export const planePalette = {
   client: {
     fill: rgba(255, 252, 250, 0.12),
@@ -315,45 +297,86 @@ export function createCoordinateCamera() {
     target: [CAMERA_POSITION_X, 0, -1],
     verticalFieldOfView: CAMERA_FIELD_OF_VIEW,
     near: CAMERA_NEAR,
-    far: 20,
+    far: CAMERA_FAR,
   })
 }
 
 export function projectCoordinateWorldPoint(
-  viewWidth: number,
-  viewHeight: number,
-  point: Readonly<Vector3>,
+  width: number,
+  height: number,
+  point: Vector3,
+  matrix: Matrix4 = createCoordinateCamera().getViewProjection(width / height),
 ): Coordinate {
-  if (viewWidth <= 0 || viewHeight <= 0 || point[2] >= -CAMERA_NEAR) {
+  const projected = projectWorldPoint(matrix, { x: 0, y: 0, width, height }, point)
+  if (!projected || point[2] >= -CAMERA_NEAR) {
     throw new RangeError("world point must project inside the coordinate camera")
   }
-  const depth = -point[2]
-  const halfFieldHeight = Math.tan(CAMERA_FIELD_OF_VIEW / 2)
-  const aspect = viewWidth / viewHeight
-  return {
-    x: ((point[0] - CAMERA_POSITION_X) / (depth * halfFieldHeight * aspect) + 1) * viewWidth / 2,
-    y: (1 - point[1] / (depth * halfFieldHeight)) * viewHeight / 2,
-  }
+  return { x: projected.x, y: projected.y }
 }
 
-/** Inverts the coordinate camera projection at an explicit positive depth. */
-export function screenCoordinateToWorldAtDepth(
-  viewWidth: number,
-  viewHeight: number,
-  point: Readonly<Coordinate>,
-  depth: number,
-): Vector3 {
-  if (viewWidth <= 0 || viewHeight <= 0 || !Number.isFinite(depth)
-      || depth <= CAMERA_NEAR || depth >= 20) {
-    throw new RangeError("screen point depth must remain inside the coordinate camera")
+export function createCoordinateProjection(width: number, height: number) {
+  const viewport = { x: 0, y: 0, width, height }
+  const matrix = createCoordinateCamera().getViewProjection(width / height)
+
+  function rayAt(point: Readonly<Coordinate>) {
+    const ray = viewRay(matrix, viewport, point)
+    if (!ray) throw new RangeError("screen point must define a finite coordinate camera ray")
+    return ray
   }
-  const halfHeight = depth * Math.tan(CAMERA_FIELD_OF_VIEW / 2)
-  const halfWidth = halfHeight * viewWidth / viewHeight
-  return [
-    CAMERA_POSITION_X + (point.x / viewWidth * 2 - 1) * halfWidth,
-    (1 - point.y / viewHeight * 2) * halfHeight,
-    -depth,
-  ]
+
+  // The lab's camera looks along -Z. Its authored depths are world distances,
+  // independent of the normalized device depth returned by projectWorldPoint.
+  function rayPoint(ray: ReturnType<typeof rayAt>, depth: number): Vector3 {
+    const { near, far } = ray
+    const t = (-depth - near[2]) / (far[2] - near[2])
+    return [
+      near[0] + t * (far[0] - near[0]),
+      near[1] + t * (far[1] - near[1]),
+      -depth,
+    ]
+  }
+
+  function atDepth(point: Readonly<Coordinate>, depth: number) {
+    return rayPoint(rayAt(point), depth)
+  }
+
+  function quadFromBottom(corners: QuadPoints, depth: number, bottomRay: ReturnType<typeof rayAt>) {
+    const [topLeft, topRight, bottomRight] = corners
+    return [
+      atDepth(topLeft, depth),
+      atDepth(topRight, depth),
+      atDepth(bottomRight, depth),
+      rayPoint(bottomRay, depth),
+    ] as const
+  }
+
+  function quadAtDepth(frame: Readonly<Rect>, depth: number) {
+    const corners = pointsForRect(frame)
+    return quadFromBottom(corners, depth, rayAt(corners[3]))
+  }
+
+  function groundedPanel(frame: Readonly<Rect>, definitions: Readonly<Record<PlaneName, PlaneDefinition>>) {
+    const ground = definitions.client.worldQuad[3][1]
+    if (frame.width <= 0 || frame.height <= 0) {
+      throw new RangeError("front-facing panel frame and view must have positive dimensions")
+    }
+    const corners = pointsForRect(frame)
+    const ray = rayAt(corners[3])
+    const { near, far } = ray
+    const groundProjection = (far[1] - near[1]) / (near[2] - far[2])
+    if (groundProjection >= -1e-4) {
+      throw new RangeError("front-facing panel must reach the projected ground below the horizon")
+    }
+    const depth = (ground - near[1]) / groundProjection - near[2]
+    return frontFacingPanel(frame, corners, quadFromBottom(corners, depth, ray))
+  }
+
+  return {
+    project: (point: Vector3) => projectCoordinateWorldPoint(width, height, point, matrix),
+    atDepth,
+    quadAtDepth,
+    groundedPanel,
+  }
 }
 
 /**
@@ -370,30 +393,10 @@ export function screenFacingWorldQuad(
   if (viewWidth <= 0 || viewHeight <= 0 || frame.width <= 0 || frame.height <= 0) {
     throw new RangeError("screen-facing quad frame and view must have positive dimensions")
   }
-  if (!Number.isFinite(depth) || depth <= 0.1 || depth >= 20) {
+  if (!Number.isFinite(depth) || depth <= CAMERA_NEAR || depth >= CAMERA_FAR) {
     throw new RangeError("screen-facing quad depth must remain inside the coordinate camera")
   }
-  return [
-    screenCoordinateToWorldAtDepth(viewWidth, viewHeight, frame, depth),
-    screenCoordinateToWorldAtDepth(
-      viewWidth,
-      viewHeight,
-      { x: frame.x + frame.width, y: frame.y },
-      depth,
-    ),
-    screenCoordinateToWorldAtDepth(
-      viewWidth,
-      viewHeight,
-      { x: frame.x + frame.width, y: frame.y + frame.height },
-      depth,
-    ),
-    screenCoordinateToWorldAtDepth(
-      viewWidth,
-      viewHeight,
-      { x: frame.x, y: frame.y + frame.height },
-      depth,
-    ),
-  ]
+  return createCoordinateProjection(viewWidth, viewHeight).quadAtDepth(frame, depth)
 }
 
 export function pointsForRect(rect: Readonly<Rect>): QuadPoints {
@@ -405,102 +408,108 @@ export function pointsForRect(rect: Readonly<Rect>): QuadPoints {
   ]
 }
 
+export function coordinateHeadingLayout(width: number, height: number) {
+  if (height <= 740) return { compact: true, x: 18, y: 18, size: Math.min(26, width / 34) }
+  if (width < 1390 || height <= 840) return { compact: false, x: 32, y: 24, size: 32 }
+  return { compact: false, x: 56, y: 68, size: 48 }
+}
+
+function sourcePanelSlots(
+  width: number,
+  height: number,
+  outputX: number,
+  projection: ReturnType<typeof createCoordinateProjection>,
+) {
+  // Keep the source group together on wide, shallow surfaces. During a resize
+  // the fixed-width Output can temporarily occupy most of the root View.
+  const available = Math.max(width * 0.5, outputX)
+  const span = Math.min(available * 0.9, height * 1.25)
+  const start = (available - span) / 2
+  const stage = progressBetween(width, 1280, 1440)
+  const depthMix = progressBetween(width, 600, 1012)
+  const slope = (fraction: number) =>
+    projection.atDepth({ x: start + span * fraction, y: height / 2 }, 1)[0] - CAMERA_POSITION_X
+
+  return PANEL_LAYOUT.map((panel) => {
+    const compact = panel.compactDepth + (panel.depth - panel.compactDepth) * depthMix
+    const depth = compact + (panel.stageDepth - compact) * stage
+    const yaw = panel.yaw + (panel.stageYaw - panel.yaw) * stage
+    const dx = Math.cos(yaw)
+    const dz = Math.sin(yaw)
+    const left = slope(panel.left)
+    const right = slope(panel.right)
+    // The two vertical edges are at depth ± halfWidth * dz. Intersect both
+    // slot rays with those depths to fit the tilted pane, including its near edge.
+    const maxWidth = (right - left) * depth / (dx - (left + right) * dz / 2)
+    return { left, right, align: panel.align, depth, dx, dz, maxWidth }
+  })
+}
+
+function sourcePanelElevation(
+  width: number,
+  height: number,
+  consoleFrame: Rect,
+  nearDepth: number,
+  projection: ReturnType<typeof createCoordinateProjection>,
+) {
+  const stage = sourceStageExpansion(width, height)
+  const tallMix = progressBetween(height, 840, 1000)
+  const verticalScale = 1 - progressBetween(height, 600, 1000) * 0.33 + tallMix * 0.15
+  const floor = COMPACT_GROUND_HEIGHT + (EXPANDED_GROUND_HEIGHT - COMPACT_GROUND_HEIGHT) * stage
+  const ground = floor * (verticalScale + stage * 0.09) + 0.9 + tallMix * 0.15 - STAGE_FLOOR_DROP * stage
+  const panelScale = Math.min(1.08, 1 + Math.max(0, height - 80) / 800)
+  const layoutScale = 1 + (EXPANDED_LAYOUT_SCALE - 1) * stage
+  const worldHeight = 6.2 + (4.15 - 6.2) * progressBetween(width, 1280, 1440)
+  const panelHeight = (
+    worldHeight * panelScale * layoutScale - COMPACT_PANEL_HEIGHT_TRIM * (1 - stage)
+  ) * sourceHeightScale(width, height) * verticalScale
+
+  // The edge nearest the camera sets both vertical limits for the whole group.
+  const worldY = (y: number) => projection.atDepth({ x: width / 2, y }, nearDepth)[1]
+  const bottom = consoleFrame.height > 110 ? Math.max(ground, worldY(consoleFrame.y - 20)) : ground
+  const heading = coordinateHeadingLayout(width, height)
+  const headingBottom = heading.y + heading.size * (heading.compact ? 1 : 2)
+  const top = Math.min(bottom + panelHeight, worldY(Math.min(headingBottom + 24, height * 0.3)))
+  return { bottom, top }
+}
+
 export function createPlaneDefinitions(
   width: number,
   height: number,
   domain: CoordinatePlaneDomain,
 ): Record<PlaneName, PlaneDefinition> {
-  const aspect = width / Math.max(1, height)
-  const halfFieldHeight = Math.tan(CAMERA_FIELD_OF_VIEW / 2)
-  const fitScale = sourceFitScale(width, height)
-  const horizontalTallSceneScale = 1 - progressBetween(height, 600, 1000) * 0.33
-  const verticalTallSceneScale = horizontalTallSceneScale
-    + progressBetween(height, 840, 1000) * 0.15
-  const responsiveSceneLift = 0.9 + progressBetween(height, 840, 1000) * 0.15
-  const verticalSceneScale = fitScale * verticalTallSceneScale
-  const horizontalSceneScale = fitScale * horizontalTallSceneScale * sourceSlotScale(width)
-  const panelStageScale = Math.min(1.08, 1 + Math.max(0, height - 80) / 800)
-  const stageExpansion = sourceStageExpansion(width, height)
-  const groundSceneScale = verticalTallSceneScale + stageExpansion * 0.09
-  const layoutScale = 1 + (EXPANDED_LAYOUT_SCALE - 1) * stageExpansion
-  const groundHeight = (
-    COMPACT_GROUND_HEIGHT
-    + (EXPANDED_GROUND_HEIGHT - COMPACT_GROUND_HEIGHT) * stageExpansion
-  ) * groundSceneScale
+  const projection = createCoordinateProjection(width, height)
+  const layout = createCoordinateSceneLayout(width, height)
+  const slots = sourcePanelSlots(width, height, layout.output.x, projection)
+  const halfWidth = Math.min(...slots.map((slot) => slot.maxWidth)) / 2
+  const nearDepth = Math.min(...slots.map((slot) => slot.depth - slot.dz * halfWidth))
+  const { bottom, top } = sourcePanelElevation(width, height, layout.console, nearDepth, projection)
 
-  const panelWorldQuad = ({
-    centerFraction,
-    stageCenterFraction,
-    stageScale,
-    compactDepth,
-    depth,
-    stageDepth,
-    worldWidth,
-    stageWorldWidth,
-    worldHeight,
-    stageWorldHeight,
-    yaw,
-    stageYaw,
-    verticalOffset,
-  }: typeof PANEL_LAYOUT[number]): [Vector3, Vector3, Vector3, Vector3] => {
-    const stageLayoutMix = progressBetween(width, 1280, 1440)
-    const availableDepthMix = progressBetween(width, 600, 1012)
-    const responsiveDepth = compactDepth + (depth - compactDepth) * availableDepthMix
-    const sceneDepth = responsiveDepth + (stageDepth - responsiveDepth) * stageLayoutMix
-    const sceneYaw = yaw + (stageYaw - yaw) * stageLayoutMix
-    const scenePanelScale = 1 + (stageScale - 1) * stageLayoutMix
-    const horizontal: Vector3 = [Math.cos(sceneYaw), 0, -Math.sin(sceneYaw)]
-    const uncompressedCenterFraction = centerFraction
-      + (stageCenterFraction - centerFraction) * stageLayoutMix
-    const sceneCenterFraction = SOURCE_GROUP_CENTER_FRACTION
-      + (uncompressedCenterFraction - SOURCE_GROUP_CENTER_FRACTION) * sourceSlotScale(width)
-    const scaledCenterX = CAMERA_POSITION_X
-      + (sceneCenterFraction * 2 - 1) * sceneDepth * halfFieldHeight * aspect
-    const sceneWorldWidth = worldWidth
-      + (stageWorldWidth - worldWidth) * stageLayoutMix
-    const sceneWorldHeight = worldHeight
-      + (stageWorldHeight - worldHeight) * stageLayoutMix
-    const halfWidth = sceneWorldWidth * scenePanelScale * panelStageScale * layoutScale * horizontalSceneScale / 2
-    const scaledHeight = (
-      sceneWorldHeight * scenePanelScale * panelStageScale * layoutScale
-      - COMPACT_PANEL_HEIGHT_TRIM * (1 - stageExpansion)
-    ) * verticalSceneScale
-    const bottomHeight = groundHeight
-      + verticalOffset * (1 - stageExpansion)
-      + responsiveSceneLift
-      - STAGE_FLOOR_DROP * stageExpansion
-    const leftBottom: Vector3 = [
-      scaledCenterX - horizontal[0] * halfWidth,
-      bottomHeight,
-      -sceneDepth - horizontal[2] * halfWidth,
-    ]
-    const rightBottom: Vector3 = [
-      scaledCenterX + horizontal[0] * halfWidth,
-      bottomHeight,
-      -sceneDepth + horizontal[2] * halfWidth,
-    ]
-    return [
-      [leftBottom[0], bottomHeight + scaledHeight, leftBottom[2]],
-      [rightBottom[0], bottomHeight + scaledHeight, rightBottom[2]],
-      rightBottom,
-      leftBottom,
-    ]
+  const panelWorldQuad = (slot: typeof slots[number]): PlaneDefinition["worldQuad"] => {
+    const { depth, dx, dz } = slot
+    // Align the outer panes toward View so spare room stays at the margins.
+    const start = CAMERA_POSITION_X + slot.left * (depth - halfWidth * dz)
+    const end = CAMERA_POSITION_X + slot.right * (depth + halfWidth * dz)
+    const left = start + (end - start - 2 * halfWidth * dx) * slot.align
+    const right = left + 2 * halfWidth * dx
+    const near = -depth + halfWidth * dz
+    const far = -depth - halfWidth * dz
+    return [[left, top, near], [right, top, far], [right, bottom, far], [left, bottom, near]]
   }
 
   const definition = (name: PlaneName, index: number): PlaneDefinition => {
-    const layout = PANEL_LAYOUT[index]
-    const worldQuad = panelWorldQuad(layout)
-    const [topLeft, topRight, bottomRight, bottomLeft] = worldQuad.map(
-      (point) => projectCoordinateWorldPoint(width, height, point),
-    ) as QuadPoints
+    const worldQuad = panelWorldQuad(slots[index])
+    const [topLeft, topRight, bottomRight, bottomLeft] = worldQuad.map(projection.project)
     const projectedHeight = Math.max(
       Math.hypot(bottomLeft.x - topLeft.x, bottomLeft.y - topLeft.y),
       Math.hypot(bottomRight.x - topRight.x, bottomRight.y - topRight.y),
     )
+    const projectedWidth = topRight.x - topLeft.x
+    const titleFraction = projectedWidth < 165 ? 0.5 : PLANE_TITLE_X_FRACTION[name]
     return {
       width: domain.width,
       height: domain.height,
-      labelX: topLeft.x + (topRight.x - topLeft.x) * PLANE_TITLE_X_FRACTION[name],
+      labelX: topLeft.x + projectedWidth * titleFraction,
       labelY: Math.min(topLeft.y, topRight.y)
         + Math.max(28, projectedHeight * 0.157)
         + PLANE_TITLE_Y_OFFSET[name],
@@ -520,41 +529,11 @@ export function createPlaneDefinitions(
   }
 }
 
-function sharedGroundHeight(
-  definitions: Readonly<Record<PlaneName, PlaneDefinition>>,
-) {
-  return definitions.client.worldQuad[3][1]
-}
-
-export function createFrontFacingPanelDefinition(
-  viewWidth: number,
-  viewHeight: number,
+function frontFacingPanel(
   frame: Readonly<Rect>,
-  definitions: Readonly<Record<PlaneName, PlaneDefinition>>,
+  [topLeft, topRight, bottomRight, bottomLeft]: QuadPoints,
+  worldQuad: PlaneDefinition["worldQuad"],
 ): PlaneDefinition {
-  if (viewWidth <= 0 || viewHeight <= 0 || frame.width <= 0 || frame.height <= 0) {
-    throw new RangeError("front-facing panel frame and view must have positive dimensions")
-  }
-  const aspect = viewWidth / viewHeight
-  const bottomFraction = (frame.y + frame.height) / viewHeight
-  const ground = sharedGroundHeight(definitions)
-  const groundProjection = (1 - bottomFraction * 2) * Math.tan(CAMERA_FIELD_OF_VIEW / 2)
-  if (groundProjection >= -1e-4) {
-    throw new RangeError("front-facing panel must reach the projected ground below the horizon")
-  }
-  const depth = ground / groundProjection
-  const worldPoint = (x: number, y: number): Vector3 => [
-    CAMERA_POSITION_X
-      + (x / viewWidth * 2 - 1) * depth * Math.tan(CAMERA_FIELD_OF_VIEW / 2) * aspect,
-    (1 - y / viewHeight * 2) * depth * Math.tan(CAMERA_FIELD_OF_VIEW / 2),
-    -depth,
-  ]
-  const worldQuad: [Vector3, Vector3, Vector3, Vector3] = [
-    worldPoint(frame.x, frame.y),
-    worldPoint(frame.x + frame.width, frame.y),
-    worldPoint(frame.x + frame.width, frame.y + frame.height),
-    worldPoint(frame.x, frame.y + frame.height),
-  ]
   return {
     width: frame.width,
     height: frame.height,
@@ -562,12 +541,7 @@ export function createFrontFacingPanelDefinition(
     labelY: frame.y,
     placement: projectivePlacementFromQuad(
       { x: 0, y: 0, width: frame.width, height: frame.height },
-      {
-        topLeft: { x: frame.x, y: frame.y },
-        topRight: { x: frame.x + frame.width, y: frame.y },
-        bottomRight: { x: frame.x + frame.width, y: frame.y + frame.height },
-        bottomLeft: { x: frame.x, y: frame.y + frame.height },
-      },
+      { topLeft, topRight, bottomRight, bottomLeft },
     ),
     worldQuad,
     fill: rgba(214, 230, 225, 0.15),
@@ -610,7 +584,7 @@ export function planePresentationMetrics(
   )
 
   return {
-    detailSize: Math.max(9.5, Math.min(14, projectedWidth * 0.048)),
+    detailSize: Math.max(10.5, Math.min(14, projectedWidth * 0.048)),
     dotRadius: Math.max(4, Math.min(7, projectedWidth * 0.018)),
     projectedWidth,
     rangeSize: Math.max(10, Math.min(17, projectedWidth * 0.05)),

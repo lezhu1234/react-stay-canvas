@@ -2,7 +2,7 @@
 import { createCanvas } from "canvas"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { createCanvasWorkerClient, Rectangle } from "react-stay-canvas"
-import { installCanvasWorker } from "../src/worker"
+import { installCanvasWorker, SpatialBox } from "../src/worker"
 import type { CanvasRuntimeTools, CanvasSurfaceMetrics } from "react-stay-canvas"
 
 class Surface {
@@ -96,6 +96,46 @@ async function fixture(dual = true) {
 }
 
 describe("optional dual viewport through the public Worker client", () => {
+  it("picks equal bars by slot in the input view and invalidates only the resized view", async () => {
+    const { client, canvas, layers, inputs, metrics } = await fixture()
+    const add = (id: string, layer: number, x: number) => canvas.appendChild({
+      id, className: "content",
+      shape: new Map([["body", new SpatialBox({ x, y: 60, width: 40, height: 40, layer })]]),
+    })
+    add("primary", 0, 60)
+    add("left", 1, 60)
+    add("right", 1, 140)
+    await client.seek({ timeMs: 0 })
+    const point = { x: 80, y: 80 }
+    expect(canvas.pickSpatial(point)).toMatchObject({ view: 0, layer: 0, childId: "primary" })
+    expect(canvas.pickSpatial(point, 1)).toMatchObject({
+      view: 1, layer: 1, childId: "left", shapeName: "body",
+    })
+    expect(canvas.getContainPointChildren({ selector: ".content", view: 1, point })
+      .map(child => child.id)).toEqual(["left"])
+
+    // The secondary view starts at Client (500,200) with half-size CSS pixels.
+    for (const clientX of [540, 580]) {
+      for (const type of ["mousedown", "mouseup"]) {
+        layers[1].dispatchEvent(new MouseEvent(type, { clientX, clientY: 240, bubbles: true }))
+      }
+    }
+    expect(inputs).toEqual([
+      { id: "left", view: 1, x: 80, y: 80 },
+      { id: "right", view: 1, x: 160, y: 80 },
+    ])
+
+    metrics[1] = { ...metrics[1], backingWidth: 800, backingHeight: 480 }
+    client.notifySurface(metrics[1], 1)
+    expect(canvas.pickSpatial(point, 1)).toBeUndefined()
+    expect(canvas.pickSpatial(point)?.childId).toBe("primary")
+    await client.seek({ timeMs: 0 })
+    expect(canvas.pickSpatial(point, 1)?.childId).toBe("left")
+    await client.destroy()
+    expect(canvas.pickSpatial(point, 1)).toBeUndefined()
+    expect(canvas.pickSpatial(point)).toBeUndefined()
+  })
+
   it("draws separate layer content at one shared seek, play and pause position", async () => {
     const f = await fixture()
     expect(await f.client.seek({ timeMs: 25 })).toMatchObject({ timeMs: 25, playing: false })

@@ -3360,6 +3360,41 @@ function updatePlaneReadout(
   })
 }
 
+function updateProbeMarker(
+  plane: PlaneRuntime,
+  localX: number,
+  plotBottom: number,
+  point: Readonly<Coordinate> | undefined,
+) {
+  const position = point ?? { x: 0, y: 0 }
+  const start = point ? projectPlanePoint(plane, { x: localX, y: PLANE_PLOT_TOP }) : position
+  const end = point ? projectPlanePoint(plane, { x: localX, y: plotBottom }) : position
+  const opacity = point ? 1 : 0
+  plane.overlay.pointGuide.update({
+    x1: start.x,
+    y1: start.y,
+    x2: end.x,
+    y2: end.y,
+    strokeConfig: {
+      color: rgba(229, 109, 72, opacity * 0.22),
+      lineWidth: 1,
+      dash: [5, 6],
+    },
+  })
+  plane.overlay.dot.update({
+    ...position,
+    radius: plane.presentation.dotRadius,
+    fillConfig: { color: rgba(255, 252, 250, opacity * 0.99) },
+    strokeConfig: { color: rgba(255, 255, 255, 0), lineWidth: 0 },
+  })
+  plane.overlay.pointHalo.update({
+    ...position,
+    radius: plane.presentation.dotRadius + 3,
+    fillConfig: { color: rgba(229, 109, 72, opacity * 0.03) },
+    strokeConfig: { color: rgba(229, 109, 72, opacity * 0.52), lineWidth: 1.1 },
+  })
+}
+
 function updateCoordinatePlaneProbe({
   name,
   plane,
@@ -3385,35 +3420,7 @@ function updateCoordinatePlaneProbe({
     : undefined
   updateCoordinatePlaneTicks(plane, range, plotInsets, plotBottom)
 
-  const guideStart = contentPoint
-    ? projectPlanePoint(plane, { x: localPoint.x, y: PLANE_PLOT_TOP })
-    : undefined
-  const guideEnd = contentPoint
-    ? projectPlanePoint(plane, { x: localPoint.x, y: plotBottom })
-    : undefined
-  plane.overlay.pointGuide.update({
-    x1: guideStart?.x ?? 0,
-    y1: guideStart?.y ?? 0,
-    x2: guideEnd?.x ?? 0,
-    y2: guideEnd?.y ?? 0,
-    strokeConfig: {
-      color: rgba(229, 109, 72, contentPoint ? 0.22 : 0),
-      lineWidth: 1,
-      dash: [5, 6],
-    },
-  })
-  plane.overlay.dot.update({
-    ...(contentPoint ?? { x: 0, y: 0 }),
-    radius: plane.presentation.dotRadius,
-    fillConfig: { color: rgba(255, 252, 250, contentPoint ? 0.99 : 0) },
-    strokeConfig: { color: rgba(255, 255, 255, 0), lineWidth: 0 },
-  })
-  plane.overlay.pointHalo.update({
-    ...(contentPoint ?? { x: 0, y: 0 }),
-    radius: plane.presentation.dotRadius + 3,
-    fillConfig: { color: rgba(229, 109, 72, contentPoint ? 0.03 : 0) },
-    strokeConfig: { color: rgba(229, 109, 72, contentPoint ? 0.52 : 0), lineWidth: 1.1 },
-  })
+  updateProbeMarker(plane, localPoint.x, plotBottom, contentPoint)
   updatePlaneReadout(plane, name, value, localPoint, contentPoint)
   if (name === "content") {
     updateViewportProjection(

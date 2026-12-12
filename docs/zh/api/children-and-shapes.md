@@ -115,6 +115,8 @@ interface CanvasGlobalProps {
 | 类型 | 必填几何/内容 | 特有可选属性 |
 | --- | --- | --- |
 | `Rectangle` | `x`, `y`, `width`, `height` | `filter` |
+| `SpatialBox` | `x`, `y`, `width`, `height` | `depth`、`yaw`、`pitch`、`shade`、`intersect` |
+| `ViewportBackground` | 无 | 使用通用填充样式 |
 | `Circle` | `x`, `y`, `radius` | — |
 | `Line` | `x1`, `y1`, `x2`, `y2` | — |
 | `StayText` | `x`, `y`, `text` | `font`, `decoration`, `border`, `offsetXRatio`, `offsetYRatio`, `textBaseline`, `textAlign`, `autoTransitionDiffText` |
@@ -123,7 +125,7 @@ interface CanvasGlobalProps {
 | `Path` | `points` | — |
 | `Polygon` | `points` | `fillRule`、`filter` |
 
-全部构造参数还可包含通用 `ShapeProps`；动画 Shape `Rectangle`、`Line`、`StayText` 和 `StayImage` 还可包含 `transition`。
+所有构造函数都接受通用的 `ShapeProps`。动画图形还接受 `transition`，例如 `Rectangle` 和 `SpatialBox`。
 
 `Path` 是基于原生 Canvas 的中心线描边，不是可填充面积。宽度只由 `strokeConfig.lineWidth` 决定；`fillConfig` 不属于 `PathAttr`。默认端帽和连接样式为圆形，显式传入的 Canvas 描边配置会被保留。
 

@@ -115,6 +115,8 @@ interface CanvasGlobalProps {
 | Type | Required geometry/content | Type-specific optional fields |
 | --- | --- | --- |
 | `Rectangle` | `x`, `y`, `width`, `height` | `filter` |
+| `SpatialBox` | `x`, `y`, `width`, `height` | `depth`, `yaw`, `pitch`, `shade`, `intersect` |
+| `ViewportBackground` | None | Uses the common fill style |
 | `Circle` | `x`, `y`, `radius` | — |
 | `Line` | `x1`, `y1`, `x2`, `y2` | — |
 | `StayText` | `x`, `y`, `text` | `font`, `decoration`, `border`, `offsetXRatio`, `offsetYRatio`, `textBaseline`, `textAlign`, `autoTransitionDiffText` |
@@ -123,7 +125,7 @@ interface CanvasGlobalProps {
 | `Path` | `points` | — |
 | `Polygon` | `points` | `fillRule`, `filter` |
 
-Every constructor also accepts common `ShapeProps`. The animated built-ins `Rectangle`, `Line`, `StayText`, and `StayImage` additionally accept `transition`.
+Every constructor accepts common `ShapeProps`. Animated shapes such as `Rectangle` and `SpatialBox` also accept `transition`.
 
 `Path` is a native stroked centerline rather than a fillable area. Its width comes only from `strokeConfig.lineWidth`; `fillConfig` is not part of `PathAttr`. It defaults to round caps and joins while preserving explicitly supplied Canvas stroke settings.
 

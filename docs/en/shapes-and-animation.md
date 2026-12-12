@@ -13,6 +13,8 @@ A Shape owns geometry, drawing, hit testing, and its own visual state. A Child g
 | Shape | Main geometry | Default hit testing | Keyframe interpolation | Notes |
 | --- | --- | --- | --- | --- |
 | `Rectangle` | `x`, `y`, `width`, `height` | Yes | Yes | `x` and `y` are the top-left corner |
+| `SpatialBox` | `x`, `y`, `width`, `height`, `depth` | Yes, on the rendered surface | Yes | Orthographic projection fits the layout rectangle. Depth defaults to the initial width. |
+| `ViewportBackground` | `fillConfig` | No | Yes | Covers the Canvas2D surface and has empty content bounds |
 | `Circle` | `x`, `y`, `radius` | Yes | No | Uses radial hit testing with plain coordinates |
 | `Line` | `x1`, `y1`, `x2`, `y2` | No | Yes | Use `nearPoint` for a custom line hit area |
 | `StayText` | `x`, `y`, `text`, `font` | No | Yes | `(x, y)` is always the Canvas text anchor defined by `textAlign` and `textBaseline` |
@@ -308,7 +310,7 @@ tools.progress({
 
 ## Animation constraints
 
-- Only Shapes extending `AnimatedShape` and implementing its interpolation protocol can be used in a timeline. Current built-ins are `Rectangle`, `Line`, `StayText`, and `StayImage`.
+- Timeline shapes must extend `AnimatedShape` and implement its interpolation protocol. The table above lists support for each built-in. A custom transition can change the picture between identical endpoints. The engine compares the sampled shapes with `sameAs()` to decide whether to redraw.
 - Do not mutate keyframe Shape instances after adding them. The runtime warns about this, and cached interpolation can become inconsistent. Add a new keyframe instead.
 - `StayAnimatedChild` does not participate in `log()`, `undo()`, or `redo()`. A static snapshot cannot restore a complete timeline without losing information.
 - Static and animated Children can coexist. `tools.progress()` leaves static Children unchanged, while `tools.log()` excludes animated Children.

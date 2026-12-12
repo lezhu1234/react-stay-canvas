@@ -201,6 +201,19 @@ export class StayAnimatedChild<
     this.shapeMap = visible
   }
 
+  private markSampleLayers(name: string, shape: T) {
+    const previous = this.frameMapInfo.get(name)?.shape
+    // Replacing a slice clears its timing bounds before its old projection disappears.
+    const previousLayer = previous?.layer ?? this.shapeMap.get(name)?.layer
+    if (previousLayer !== undefined && previousLayer !== shape.layer) {
+      this.updatedLayers.add(previousLayer)
+    } else if (previous === shape || previous?.sameAs(shape)) {
+      // Only the actual sample can tell whether a custom transition moved.
+      return
+    }
+    this.updatedLayers.add(shape.layer)
+  }
+
   setCurrentTime({ time, bound }: SetShapeChildCurrentTime) {
     if (bound && bound.afterMs < bound.beforeMs) {
       const temp = bound.afterMs
@@ -211,30 +224,15 @@ export class StayAnimatedChild<
     const currentShapeMap = new Map<string, T>()
     const currentFrameMapInfo = new Map<string, FrameBoundInfo<T>>()
 
-    const updateCurrentShape = (name: string, frameBoundInfo: FrameBoundInfo<T>) => {
+    this.shapeFramesMap.forEach((slice, name) => {
+      const frameBoundInfo = this.sampleSliceFrame(slice, time, bound)
       const { shape } = frameBoundInfo
-
       shape.parent = this
-
       if (shape.shouldStroke() || shape.shouldFill()) {
         currentShapeMap.set(name, shape)
       }
-
-      const previous = this.frameMapInfo.get(name)?.shape
-      // A replaced slice loses its timing bounds before its visible shape changes.
-      const previousLayer = previous?.layer ?? this.shapeMap.get(name)?.layer
-      const layerChanged = previousLayer !== undefined && previousLayer !== shape.layer
-
-      // A transition can change the displayed shape even with identical endpoints.
-      if (layerChanged || (previous !== shape && !previous?.sameAs(shape))) {
-        if (layerChanged) this.updatedLayers.add(previousLayer)
-        this.updatedLayers.add(shape.layer)
-      }
+      this.markSampleLayers(name, shape)
       currentFrameMapInfo.set(name, frameBoundInfo)
-    }
-
-    this.shapeFramesMap.forEach((slice, name) => {
-      updateCurrentShape(name, this.sampleSliceFrame(slice, time, bound))
     })
 
     // A refresh between timeline replacement and sampling can consume the

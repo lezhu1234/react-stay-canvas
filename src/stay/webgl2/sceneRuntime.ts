@@ -12,6 +12,7 @@ import {
 } from "./math3D"
 import { Mesh } from "./mesh"
 import {
+  type GlassMaterial,
   ImageMaterial,
   meshMaterialUsesLighting,
   meshMaterialIsTransparent,
@@ -195,11 +196,6 @@ interface CameraFrame {
   readonly view: Matrix4
   readonly projection: Matrix4
   readonly viewProjection: Matrix4
-}
-
-interface TransparentDrawItem extends DrawItem {
-  readonly inputOrder: number
-  readonly viewDepth: number
 }
 
 const UNLIT_VERTEX_SHADER = `#version 300 es
@@ -1110,42 +1106,42 @@ function viewDepth(mesh: Mesh, viewMatrix: Matrix4) {
     + viewMatrix[14]
 }
 
-function buildRenderQueues(meshes: readonly Mesh[], viewMatrix: Matrix4) {
+type GlassDrawItem = DrawItem & { readonly material: GlassMaterial }
+
+function isGlass(item: DrawItem): item is GlassDrawItem {
+  return item.material.kind === "glass"
+}
+
+function buildRenderQueues(meshes: readonly Mesh[]) {
   const opaque: DrawItem[] = []
-  const transparent: TransparentDrawItem[] = []
-  meshes.forEach((mesh, inputOrder) => {
-    const material = mesh.getMaterial()
-    if (!meshMaterialIsTransparent(material)) {
-      opaque.push({ mesh, material })
-      return
-    }
-    transparent.push({
-      mesh,
-      material,
-      inputOrder,
-      viewDepth: viewDepth(mesh, viewMatrix),
-    })
-  })
-  transparent.sort((first, second) =>
-    first.viewDepth - second.viewDepth || first.inputOrder - second.inputOrder)
-  return { opaque, transparent }
-}
-
-function renderQueuesUseEnvironment(queues: ReturnType<typeof buildRenderQueues>) {
-  const usesEnvironment = ({ material }: DrawItem) =>
-    material.kind === "standard" || material.kind === "glass"
-  return queues.opaque.some(usesEnvironment) || queues.transparent.some(usesEnvironment)
-}
-
-function imageTexturesUsedBy(meshes: readonly Mesh[]) {
-  const textures = new Set<ImageTexture>()
+  const transparent: DrawItem[] = []
+  const imageTextures = new Set<ImageTexture>()
   meshes.forEach((mesh) => {
     const material = mesh.getMaterial()
+    const queue = meshMaterialIsTransparent(material) ? transparent : opaque
+    queue.push({ mesh, material })
     if (material instanceof ImageMaterial || material instanceof TransparentImageMaterial) {
-      textures.add(material.texture)
+      imageTextures.add(material.texture)
     }
   })
-  return textures
+  return { opaque, transparent, imageTextures, hasGlass: transparent.some(isGlass) }
+}
+
+type RenderQueues = ReturnType<typeof buildRenderQueues>
+
+function renderQueuesUseEnvironment(queues: RenderQueues) {
+  return queues.hasGlass || queues.opaque.some(({ material }) => material.kind === "standard")
+}
+
+// Shadow casters retain input order. Only the main transparent pass uses camera depth.
+function sortTransparent(transparent: readonly DrawItem[], viewMatrix: Matrix4) {
+  return transparent.map(({ mesh, material }, inputOrder) => ({
+    mesh,
+    material,
+    inputOrder,
+    viewDepth: viewDepth(mesh, viewMatrix),
+  })).sort((first, second) =>
+    first.viewDepth - second.viewDepth || first.inputOrder - second.inputOrder)
 }
 
 /**
@@ -1189,9 +1185,9 @@ export class WebGL2SceneRuntime {
     }
 
     this.#pruneMeshResources(new Set(meshes))
-    const imageTextures = imageTexturesUsedBy(meshes)
-    this.#pruneImageTextureResources(imageTextures)
-    imageTextures.forEach((texture) => this.#imageTextureResources(texture))
+    const queues = buildRenderQueues(meshes)
+    this.#pruneImageTextureResources(queues.imageTextures)
+    queues.imageTextures.forEach((texture) => this.#imageTextureResources(texture))
     const shadowLight = findShadowLight(lights)
     if (meshes.length === 0) {
       this.#configureEmptyFrame(width, height)
@@ -1208,22 +1204,20 @@ export class WebGL2SceneRuntime {
       projection,
       viewProjection: multiplyMatrix4(projection, view),
     }
-    const allQueues = buildRenderQueues(meshes, view)
-    const environmentTexture = environment && renderQueuesUseEnvironment(allQueues)
+    const environmentTexture = environment && renderQueuesUseEnvironment(queues)
       ? this.#environmentTextureResources(environment)
       : undefined
-    const shadow = this.#renderShadowPass(meshes, shadowLight)
+    const shadow = this.#renderShadowPass(queues, shadowLight)
     try {
       const sceneTarget = this.#sceneTargetResources(width, height)
       this.#drawSceneToTarget(
-        meshes,
+        queues,
         mainCamera,
         lights,
         environment,
         environmentTexture,
         shadow,
         sceneTarget,
-        false,
       )
       presentScene(
         context,
@@ -1254,17 +1248,15 @@ export class WebGL2SceneRuntime {
   }
 
   #drawSceneToTarget(
-    meshes: readonly Mesh[],
+    queues: RenderQueues,
     camera: CameraFrame,
     lights: readonly WebGLLight[],
     environment: EnvironmentMap | undefined,
     environmentTexture: EnvironmentTextureResources | undefined,
     shadow: ShadowFrame | undefined,
     target: SceneTargetResources,
-    generateFinalMipmaps: boolean,
   ) {
     const context = this.#context
-    const queues = buildRenderQueues(meshes, camera.view)
     this.#configureFrame(target)
     let lighting: LightingSnapshot | undefined
     let activePipeline: PipelineResources | undefined
@@ -1377,12 +1369,12 @@ export class WebGL2SceneRuntime {
     }
 
     queues.opaque.forEach(draw)
+    if (queues.hasGlass) resolveSceneTarget(context, target, true)
     if (queues.transparent.length > 0) {
-      resolveSceneTarget(context, target, true)
       this.#configureTransparentPass(target)
-      queues.transparent.forEach(draw)
+      sortTransparent(queues.transparent, camera.view).forEach(draw)
     }
-    resolveSceneTarget(context, target, generateFinalMipmaps)
+    resolveSceneTarget(context, target, false)
   }
 
   restoreContext(context: WebGL2RenderingContext = this.#context) {
@@ -1458,20 +1450,18 @@ export class WebGL2SceneRuntime {
   }
 
   #renderShadowPass(
-    meshes: readonly Mesh[],
+    queues: RenderQueues,
     selected: ReturnType<typeof findShadowLight>
   ): ShadowFrame | undefined {
     if (!selected) return undefined
-    const opaqueCasters = meshes.filter((mesh) =>
-      mesh.castShadow && !meshMaterialIsTransparent(mesh.getMaterial()))
-    const transmissiveCasters = meshes.filter((mesh) =>
-      mesh.castShadow && mesh.getMaterial().kind === "glass")
-    const hasLitReceiver = meshes.some((mesh) =>
-      mesh.receiveShadow && meshMaterialUsesLighting(mesh.getMaterial()))
-    if ((opaqueCasters.length === 0 && transmissiveCasters.length === 0)
-        || !hasLitReceiver) {
-      return undefined
-    }
+    const isLitReceiver = ({ mesh, material }: DrawItem) =>
+      mesh.receiveShadow && meshMaterialUsesLighting(material)
+    if (!queues.opaque.some(isLitReceiver) && !queues.transparent.some(isLitReceiver)) return undefined
+    const opaqueCasters = queues.opaque.filter(({ mesh }) => mesh.castShadow)
+    const transmissiveCasters = queues.transparent.filter(
+      (item): item is GlassDrawItem => item.mesh.castShadow && isGlass(item),
+    )
+    if (opaqueCasters.length === 0 && transmissiveCasters.length === 0) return undefined
     const shadow = selected.light.getShadow()
     const lightViewProjection = directionalLightShadowViewProjection(selected.light)
     if (!shadow || !lightViewProjection) return undefined
@@ -1511,7 +1501,7 @@ export class WebGL2SceneRuntime {
   }
 
   #renderOpaqueShadowCasters(
-    casters: readonly Mesh[],
+    casters: readonly DrawItem[],
     lightViewProjection: Matrix4,
     resources: ShadowMapResources,
   ) {
@@ -1521,13 +1511,13 @@ export class WebGL2SceneRuntime {
     this.#configureShadowPass(resources.mapSize, false)
     context.clear(context.DEPTH_BUFFER_BIT)
     context.useProgram(pipeline.program)
-    casters.forEach((mesh) => {
+    casters.forEach(({ mesh }) => {
       this.#drawShadowMesh(mesh, lightViewProjection, pipeline)
     })
   }
 
   #renderTransmissiveShadowCasters(
-    casters: readonly Mesh[],
+    casters: readonly GlassDrawItem[],
     lightViewProjection: Matrix4,
     resources: TransmissiveShadowMapResources,
   ) {
@@ -1538,9 +1528,7 @@ export class WebGL2SceneRuntime {
     context.clearColor(1, 1, 1, 1)
     context.clear(context.COLOR_BUFFER_BIT | context.DEPTH_BUFFER_BIT)
     context.useProgram(pipeline.program)
-    casters.forEach((mesh) => {
-      const material = mesh.getMaterial()
-      if (material.kind !== "glass") return
+    casters.forEach(({ mesh, material }) => {
       const attenuation = volumeAttenuationUniforms(material)
       context.uniform3fv(pipeline.attenuationColorLocation, attenuation.color)
       context.uniform1i(

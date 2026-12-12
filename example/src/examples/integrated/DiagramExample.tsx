@@ -248,7 +248,7 @@ export default function DiagramExample() {
             <StayCanvas
               className="demo-canvas diagram-canvas"
               eventList={[
-                DiagramClickEvent as EventProps<string>,
+                DiagramClickEvent,
                 DiagramDoubleClickEvent as EventProps<string>,
                 DiagramDragStartEvent as EventProps<string>,
                 DiagramSpaceStartMoveEvent,

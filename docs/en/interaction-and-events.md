@@ -288,7 +288,7 @@ The default Event definitions provide these commonly used actions:
 | `mousedown`, `mouseup` | Primary pointer press and release; extra mouse-chord buttons also produce separate actions |
 | `mousemove` | Pointer moves while primary button `mouse0` is not pressed |
 | `mouseenter`, `mouseleave` | Pointer enters or leaves the top Canvas layer |
-| `click` | Normal press and release are under 500ms and less than 10px apart |
+| `click` | Matched release in under 500 ms, less than 10 view pixels from the press, with no drag activation |
 | `dragstart` | Primary button is pressed without Control |
 | `drag` | Primary button stays pressed, moves at least 10px, and Control is not pressed |
 | `dragend` | An active drag ends normally, or its session is cancelled |
@@ -302,6 +302,26 @@ The default Event definitions provide these commonly used actions:
 | `dragover`, `drop` | Native browser drag-and-drop input |
 
 `undo` and `redo` are action names; they do not call `tools.undo()` or `tools.redo()` automatically. Register Listeners to perform those commands.
+
+### Custom clicks
+
+A definition named `click` takes full control of recognition. This example allows movement and an active drag, and includes exactly 500 ms. Existing listeners still subscribe to `click`.
+
+```ts
+import { PredefinedEventList, type EventProps } from "react-stay-canvas"
+
+const quickRelease = {
+  ...PredefinedEventList.ClickEvent,
+  conditionCallback: ({ release }) =>
+    release !== undefined && release.durationMs <= 500,
+} satisfies EventProps<string>
+```
+
+On the main thread, pass the definition in `eventList`. Inside a Worker, import the same exports from `react-stay-canvas/worker` and call `canvas.registerEvent(quickRelease)` in `setup`. Clicks still target the release position. Drags finish independently.
+
+**Migrating existing definitions.** Earlier versions enforced default restrictions before running your condition. To add a restriction, explicitly call `PredefinedEventList.ClickEvent.conditionCallback(props)` and apply your own condition as well. Spreading the default object and overriding the callback replaces its logic.
+
+The default object's type describes only its actual fields. When adding fields such as a success callback, use `EventProps<string>` on the main thread or import `CanvasWorkerEventProps` from `react-stay-canvas/worker` in a Worker. The `satisfies` example above preserves the definition's inferred fields and works in both environments.
 
 ## `pressedKeys`, focus, and platform differences
 
@@ -492,13 +512,13 @@ Omitted manual fields use safe defaults: state is the state at dispatch time, `p
 
 ## Terminal and synchronous reentry boundary
 
-A Pointer Session terminal—from EventRuntime evaluation through Listener dispatch and cleanup of dynamic definitions, click pairing, and gesture targets—is one synchronous boundary.
+The input layer ends the active press before sending the terminal input. EventRuntime evaluates definitions, dispatches listeners and clears session data in one synchronous call.
 
 Do not synchronously create the next native `pointerdown` or `mousedown` with `canvas.dispatchEvent(...)` before a `dragend`, `moveend`, `mouseup`, or cancellation callback returns. The Canvas ignores that nested native start.
 
 Use `ref.trigger()` or `tools.triggerAction()` for application-level cascading actions. Dispatch a new native down event only after the current terminal callback has returned.
 
-If an Event definition or Listener throws synchronously during terminal processing, the session's dynamic definitions, click pairing, and target are still removed in `finally`, after which the exception continues outward.
+If an event definition or listener throws synchronously during terminal processing, `finally` still clears the session's dynamic definitions, drag activation record, coordinate mapping and gesture targets. The exception then propagates to the caller.
 
 ## Related examples
 

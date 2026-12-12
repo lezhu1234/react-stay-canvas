@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- A replacement `click` definition now owns the entire condition. To keep the default restrictions, call `PredefinedEventList.ClickEvent.conditionCallback(props)` in your condition. For extended definitions with callbacks, use `EventProps<string>` on the main thread or `CanvasWorkerEventProps` from `react-stay-canvas/worker` in a Worker. The type of `PredefinedEventList.ClickEvent` now describes only the fields it provides.
+- Conditions can use `release.durationMs`, `release.viewDistance` and `release.dragActivated` on a matched release. Both main-thread and Worker clicks measure duration when the input is captured, excluding Worker queue time.
+
 ## 1.4.0
 
 ### Added

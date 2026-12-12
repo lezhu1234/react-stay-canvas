@@ -6,7 +6,6 @@ export type GesturePhase = "start" | "continue" | "terminal"
 
 export type EventDefinitionRole =
   | { kind: "ordinary" }
-  | { kind: "click-terminal" }
   | { kind: "gesture"; family: GestureFamily; phase: GesturePhase }
 
 export type EventDefinitionScope =
@@ -54,10 +53,6 @@ export function describeEventDefinition(
   eventName: string,
   trigger: string
 ): EventDefinitionRole {
-  if (eventName === "click" && trigger === MOUSE_EVENTS.MOUSE_UP) {
-    return { kind: "click-terminal" }
-  }
-
   const gesture = gestureForEvent(eventName)
   if (!gesture || gesture.triggers[eventName] !== trigger) {
     return { kind: "ordinary" }

@@ -294,6 +294,9 @@ export class PointerSession {
       outcome: terminal.outcome,
       cancelReason: terminal.cancelReason,
     }
+    if (terminal.outcome === "released") {
+      transition.releaseDurationMs = Date.now() - session.ref.startedAt
+    }
 
     this.terminalDispatchInProgress = true
     try {

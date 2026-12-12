@@ -103,6 +103,18 @@ const saveEvent: EventProps<"save"> = {
 - `withTargetConditionCallback` 对某个候选 Child 做附加判断；
 - 动态 Event 的 session/global scope 由运行时决定，应用不应用 action 名推断生命周期。
 
+### 条件中的 `release`
+
+`conditionCallback` 的参数中，`release?: PointerRelease` 只在本次按下的起始键正常松开时存在。未配对的松开、其他按键的松开、隐式结束和取消都没有这份数据。同次输入的所有条件读取相同的只读值。
+
+| 字段 | 含义 |
+| --- | --- |
+| `durationMs` | 输入层采集按下到松开的毫秒数，不计 Worker 排队时间 |
+| `viewDistance` | 按下与松开两点之间的直线距离，单位为视图像素 |
+| `dragActivated` | 本次手势是否曾激活拖动。拖回原位后仍为真 |
+
+参见[自定义点击](../interaction-and-events.md#自定义点击)。条件可以复用默认规则，也可以完整替换它。
+
 ## 预定义 action 名
 
 鼠标与指针：

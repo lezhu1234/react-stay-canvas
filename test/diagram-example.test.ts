@@ -104,6 +104,26 @@ function createDiagram() {
 }
 
 describe("integrated diagram example", () => {
+  it("only selects a node when the composed click meets the default thresholds", ({ onTestFinished }) => {
+    const { stage, state, top } = createDiagram()
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1000)
+    onTestFinished(() => {
+      clock.mockRestore()
+      stage.destroy()
+    })
+
+    top.dispatchEvent(md(300, 250))
+    clock.mockReturnValue(1500)
+    top.dispatchEvent(mu(300, 250))
+    top.dispatchEvent(md(300, 250))
+    top.dispatchEvent(mu(310, 250))
+    expect(state.selected.size).toBe(0)
+
+    top.dispatchEvent(md(300, 250))
+    top.dispatchEvent(mu(309, 250))
+    expect(state.selected).toEqual(new Set(["node-2"]))
+  })
+
   it("drives selection, multi-move, dependent arrows, and history through real input", async () => {
     const { stage, state, top } = createDiagram()
     const nodes = stage.tools.getChildrenBySelector(".node")

@@ -74,6 +74,10 @@ type DiagramGestureSession = GestureSelection & (
   | { kind: "marquee"; start: Coordinate; marqueeId: string }
 )
 
+const SPACE_POINTER_KEY = "diagramSpacePointer"
+const SPACE_ACTIVATION_KEY = "diagramSpaceActivation"
+const SPACE_MOVING_KEY = "diagramSpaceMoving"
+
 const isSpacePressed = (pressedKeys: Set<string>) =>
   pressedKeys.has(" ") || pressedKeys.has("Spacebar")
 
@@ -81,18 +85,18 @@ export const DiagramDoubleClickEvent: EventProps<"dblclick"> = {
   name: "dblclick",
   trigger: MOUSE_EVENTS.DB_CLICK,
   conditionCallback: ({ e, store }) =>
-    !isSpacePressed(e.pressedKeys) && !store.get("diagramSpaceActivation"),
+    !isSpacePressed(e.pressedKeys) && !store.get(SPACE_ACTIVATION_KEY),
 }
 
 const diagramSpaceMoveEndEvent: EventProps<string> = {
   name: "moveend",
   trigger: MOUSE_EVENTS.MOUSE_UP,
   conditionCallback: ({ e, store }) => Boolean(
-    e.cancelled || store.get("diagramSpacePointer") || store.get("diagramSpaceMoving"),
+    e.cancelled || store.get(SPACE_POINTER_KEY) || store.get(SPACE_MOVING_KEY),
   ),
   successCallback: ({ store, deleteEvent }) => {
-    store.set("diagramSpacePointer", false)
-    store.set("diagramSpaceMoving", false)
+    store.set(SPACE_POINTER_KEY, false)
+    store.set(SPACE_MOVING_KEY, false)
     deleteEvent("move")
     deleteEvent("moveend")
   },
@@ -103,7 +107,7 @@ const diagramSpaceMoveEvent: EventProps<string> = {
   trigger: MOUSE_EVENTS.MOUSE_MOVE,
   conditionCallback: ({ e }) => isSpacePressed(e.pressedKeys) && e.pressedKeys.has("mouse0"),
   successCallback: ({ store }) => {
-    store.set("diagramSpaceMoving", true)
+    store.set(SPACE_MOVING_KEY, true)
     return diagramSpaceMoveEndEvent
   },
 }
@@ -113,10 +117,10 @@ export const DiagramSpaceStartMoveEvent: EventProps<string> = {
   trigger: MOUSE_EVENTS.MOUSE_DOWN,
   conditionCallback: ({ e }) => isSpacePressed(e.pressedKeys) && e.pressedKeys.has("mouse0"),
   successCallback: ({ store }) => {
-    store.set("diagramSpacePointer", true)
+    store.set(SPACE_POINTER_KEY, true)
     // Native dblclick arrives after mouseup, so retain the mode that owned its pointer sequence.
-    store.set("diagramSpaceActivation", true)
-    store.set("diagramSpaceMoving", false)
+    store.set(SPACE_ACTIVATION_KEY, true)
+    store.set(SPACE_MOVING_KEY, false)
     return [diagramSpaceMoveEvent, diagramSpaceMoveEndEvent]
   },
 }
@@ -129,13 +133,13 @@ export const DiagramDragStartEvent: typeof PredefinedEventList.DragStartEvent = 
     !isSpacePressed(e.pressedKeys),
 }
 
-export const DiagramClickEvent: typeof PredefinedEventList.ClickEvent = {
+export const DiagramClickEvent: EventProps<string> = {
   ...PredefinedEventList.ClickEvent,
   conditionCallback: (props) =>
-    !props.store.get("diagramSpacePointer") &&
-    Boolean(PredefinedEventList.ClickEvent.conditionCallback?.(props)),
+    !props.store.get(SPACE_POINTER_KEY) &&
+    PredefinedEventList.ClickEvent.conditionCallback(props),
   successCallback: ({ store }) => {
-    store.set("diagramSpaceActivation", false)
+    store.set(SPACE_ACTIVATION_KEY, false)
   },
 }
 
@@ -422,7 +426,7 @@ export function createDiagramListeners(engine: DiagramEngine): ListenerProps[] {
     {
       name: "diagram-select",
       selector: ".stay-canvas",
-      event: "click",
+      event: PredefinedEventList.ClickEvent.name,
       callback: ({ e, tools }) => {
         if (!hasPointerPosition(e)) return
         const node = hitNode(tools, e.point)

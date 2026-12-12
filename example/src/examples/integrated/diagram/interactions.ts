@@ -422,7 +422,7 @@ export function createDiagramListeners(engine: DiagramEngine): ListenerProps[] {
     {
       name: "diagram-select",
       selector: ".stay-canvas",
-      event: "click",
+      event: PredefinedEventList.ClickEvent.name,
       callback: ({ e, tools }) => {
         if (!hasPointerPosition(e)) return
         const node = hitNode(tools, e.point)

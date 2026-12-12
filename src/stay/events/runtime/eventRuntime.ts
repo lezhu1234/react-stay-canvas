@@ -114,7 +114,7 @@ export class EventRuntime<EventName extends string, Origin = Event> {
       )
       if (!registered.definition.conditionCallback({
         e: actionEvent,
-        release,
+        ...(release && { release }),
         store: this.context.store,
         stateStore: this.context.stateStore,
       })) return

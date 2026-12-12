@@ -1,4 +1,5 @@
 import type Canvas from "../canvas"
+import type { ClickEvent } from "../predefinedEvents"
 import type { InstantShape } from "../shapes/instantShape"
 import type { StayInstantChild } from "../stay/children/stayInstantChild"
 import type { FRAME_EVENT_NAME, KEYBOARRD_EVENTS, MOUSE_EVENTS } from "../userConstants"
@@ -24,7 +25,7 @@ export type PredefinedMouseEventName =
   | "mouseleave"
   | "mouseenter"
   | "mousemove"
-  | "click"
+  | typeof ClickEvent.name
   | "hover"
   | PredefinedWheelEventName
 

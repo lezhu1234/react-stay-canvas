@@ -319,7 +319,9 @@ const quickRelease = {
 
 在主线程把定义放入 `eventList`。在 Worker 内从 `react-stay-canvas/worker` 导入相同的定义和类型，在 `setup` 中调用 `canvas.registerEvent(quickRelease)`。点击仍按松开位置选择目标，拖动仍独立收尾。
 
-**升级已有定义。** 旧版本在自定义条件之前执行默认限制。若只想增加限制，请在条件里显式调用 `PredefinedEventList.ClickEvent.conditionCallback(props)`，再判断自己的条件。仅展开默认对象后覆盖回调会替换原判断。要添加成功回调等字段时，用 `EventProps<string>` 声明扩展，默认对象的类型只包含实际字段。
+**升级已有定义。** 旧版本在自定义条件之前执行默认限制。若只想增加限制，请在条件里显式调用 `PredefinedEventList.ClickEvent.conditionCallback(props)`，再判断自己的条件。仅展开默认对象后覆盖回调会替换原判断。
+
+默认对象的类型只包含实际字段。添加成功回调等字段时，主线程用 `EventProps<string>` 声明扩展，Worker 用从 `react-stay-canvas/worker` 导入的 `CanvasWorkerEventProps`。上面的 `satisfies` 写法保留了定义本身的字段类型，两端都能直接使用。
 
 ## `pressedKeys`、焦点和平台差异
 
@@ -510,13 +512,13 @@ tools.triggerAction(
 
 ## 终止和同步重入边界
 
-Pointer Session 的 terminal 从进入 EventRuntime、执行 Event 定义和 Listener，到清理动态定义、点击配对和手势目标，是一段同步边界。
+输入层在投递终止输入前就结束当前按下会话。EventRuntime 在同一次同步调用中执行事件定义、派发监听器并清理会话数据。
 
 不要在 `dragend`、`moveend`、`mouseup` 或取消回调尚未返回时，通过 `canvas.dispatchEvent(...)` 同步伪造下一次原生 `pointerdown`/`mousedown`。这类嵌套输入会被当前 Canvas 忽略。
 
 应用内级联动作应使用 `ref.trigger()` 或 `tools.triggerAction()`。新的原生 down 应在当前 terminal 回调返回后再派发。
 
-即使 Event 定义或 Listener 在 terminal 中同步抛错，本次 Pointer Session 的动态定义、点击配对和目标仍会在 `finally` 中清理，然后异常继续向外抛出。
+即使事件定义或监听器在终止时同步抛错，`finally` 仍会清理本次会话的动态定义、拖动激活记录、坐标映射和手势目标，随后异常继续向外抛出。
 
 ## 对应示例
 

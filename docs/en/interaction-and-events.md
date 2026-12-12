@@ -319,7 +319,9 @@ const quickRelease = {
 
 On the main thread, pass the definition in `eventList`. Inside a Worker, import the same exports from `react-stay-canvas/worker` and call `canvas.registerEvent(quickRelease)` in `setup`. Clicks still target the release position. Drags finish independently.
 
-**Migrating existing definitions.** Earlier versions enforced default restrictions before running your condition. To add a restriction, explicitly call `PredefinedEventList.ClickEvent.conditionCallback(props)` and apply your own condition as well. Spreading the default object and overriding the callback replaces its logic. Use `EventProps<string>` to add fields such as a success callback. The default object's type only describes its actual fields.
+**Migrating existing definitions.** Earlier versions enforced default restrictions before running your condition. To add a restriction, explicitly call `PredefinedEventList.ClickEvent.conditionCallback(props)` and apply your own condition as well. Spreading the default object and overriding the callback replaces its logic.
+
+The default object's type describes only its actual fields. When adding fields such as a success callback, use `EventProps<string>` on the main thread or import `CanvasWorkerEventProps` from `react-stay-canvas/worker` in a Worker. The `satisfies` example above preserves the definition's inferred fields and works in both environments.
 
 ## `pressedKeys`, focus, and platform differences
 
@@ -510,13 +512,13 @@ Omitted manual fields use safe defaults: state is the state at dispatch time, `p
 
 ## Terminal and synchronous reentry boundary
 
-A Pointer Session terminal—from EventRuntime evaluation through Listener dispatch and cleanup of dynamic definitions, click pairing, and gesture targets—is one synchronous boundary.
+The input layer ends the active press before sending the terminal input. EventRuntime evaluates definitions, dispatches listeners and clears session data in one synchronous call.
 
 Do not synchronously create the next native `pointerdown` or `mousedown` with `canvas.dispatchEvent(...)` before a `dragend`, `moveend`, `mouseup`, or cancellation callback returns. The Canvas ignores that nested native start.
 
 Use `ref.trigger()` or `tools.triggerAction()` for application-level cascading actions. Dispatch a new native down event only after the current terminal callback has returned.
 
-If an Event definition or Listener throws synchronously during terminal processing, the session's dynamic definitions, click pairing, and target are still removed in `finally`, after which the exception continues outward.
+If an event definition or listener throws synchronously during terminal processing, `finally` still clears the session's dynamic definitions, drag activation record, coordinate mapping and gesture targets. The exception then propagates to the caller.
 
 ## Related examples
 

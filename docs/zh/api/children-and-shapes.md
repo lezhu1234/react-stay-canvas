@@ -160,6 +160,8 @@ interface CanvasGlobalProps {
 
 包外 Shape 与内置盒子共用公开协议。覆盖 `isSpatial()` 返回 `true`，在绘制中调用 `props.presentSpatial?.({ viewProjection, viewport, intersect })`。`viewport` 是 Shape 局部矩形。回调只保留本次画出的几何，用 `{ near, far }` 线段求最近的世界交点，未命中返回 `undefined`。画布在成功绘制后接纳记录，离屏输出只需画图。
 
+组合形状可覆盖 `containsImmediate(point)`，只查询其二维子部件。
+
 ## ShapeDrawProps
 
 | 字段 | 类型 | 说明 |

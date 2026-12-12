@@ -243,7 +243,7 @@ export class StayInstantChild<T extends InstantShape = InstantShape> {
     if (!localPoint) return false
     for (const shape of this.shapeMap.values()) {
       if ((view === undefined || this.canvas.getLayerView(shape.layer) === view) &&
-          !shape.isSpatial() && shape.contains(localPoint)) return true
+          shape.containsImmediate(localPoint)) return true
     }
     return false
   }

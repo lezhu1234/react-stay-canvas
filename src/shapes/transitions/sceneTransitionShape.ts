@@ -79,6 +79,11 @@ export class SceneTransitionShape extends AnimatedShape {
     return this.components.some(({ shape }) => shape.isSpatial())
   }
 
+  override containsImmediate(point: PointType): boolean {
+    return this.components.some((component) =>
+      componentIsVisible(component) && component.shape.containsImmediate(point))
+  }
+
   override contains(point: PointType): boolean {
     return this.components.some((component) =>
       componentIsVisible(component) && component.shape.contains(point))

@@ -160,6 +160,8 @@ Provide two `SpatialBox` endpoints under the same Child ID and part name for aut
 
 Custom Shapes use the same public hooks as the built-in box. Return `true` from `isSpatial()` and call `props.presentSpatial?.({ viewProjection, viewport, intersect })` while painting. The viewport is a Shape-local rectangle. Capture only the drawn geometry in the intersection callback. Return the nearest world point on the `{ near, far }` segment or `undefined`. Only a successful layer pass replaces the previous records. Offscreen output only draws.
 
+Composite shapes can implement `containsImmediate(point)` to query only their 2D components.
+
 ## ShapeDrawProps
 
 | Field | Type | Meaning |

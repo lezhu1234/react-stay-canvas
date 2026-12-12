@@ -335,6 +335,11 @@ export abstract class InstantShape {
   /** Opt into picking the last presented surface instead of the current bounds. */
   isSpatial(): boolean { return false }
 
+  /** Only 2D geometry participates in live pointer queries before the next paint. */
+  containsImmediate(point: PointType): boolean {
+    return !this.isSpatial() && this.contains(point)
+  }
+
   /** Viewport paint can opt out while retaining empty content bounds. */
   shouldCullByBounds(): boolean { return true }
 

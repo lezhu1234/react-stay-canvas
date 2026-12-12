@@ -211,46 +211,22 @@ export class StayAnimatedChild<
     const currentShapeMap = new Map<string, T>()
     const currentFrameMapInfo = new Map<string, FrameBoundInfo<T>>()
 
-    // Helper functions to improve readability
-    const hasFrameBoundInfoChanged = (
-      currentInfo: FrameBoundInfo<T>,
-      lastInfo?: FrameBoundInfo<T>
-    ) => {
-      // If no previous info exists, we need to update
-      if (!lastInfo) return true
-
-      // Check if both time AND shape changed for the "before" state
-      const beforeStateChanged = () =>
-        lastInfo.beforeTime !== currentInfo.beforeTime &&
-        !lastInfo.beforeShape.sameAs(currentInfo.beforeShape)
-
-      // Check if both time AND shape changed for the "after" state
-      const afterStateChanged = () =>
-        lastInfo.afterTime !== currentInfo.afterTime &&
-        !lastInfo.afterShape.sameAs(currentInfo.afterShape)
-
-      // Check if ratio changed when before and after shapes are different
-      const ratioChanged = () =>
-        !lastInfo.beforeShape.sameAs(lastInfo.afterShape) && lastInfo.ratio !== currentInfo.ratio
-
-      return beforeStateChanged() || afterStateChanged() || ratioChanged()
-    }
     const updateCurrentShape = (name: string, frameBoundInfo: FrameBoundInfo<T>) => {
       const { shape } = frameBoundInfo
 
       shape.parent = this
 
-      // ignore unvisiable shape
       if (shape.shouldStroke() || shape.shouldFill()) {
         currentShapeMap.set(name, shape)
       }
 
-      const lastFrameBoundInfo = this.frameMapInfo.get(name)
+      const previous = this.frameMapInfo.get(name)?.shape
       // A replaced slice loses its timing bounds before its visible shape changes.
-      const previousLayer = lastFrameBoundInfo?.shape.layer ?? this.shapeMap.get(name)?.layer
+      const previousLayer = previous?.layer ?? this.shapeMap.get(name)?.layer
       const layerChanged = previousLayer !== undefined && previousLayer !== shape.layer
 
-      if (hasFrameBoundInfoChanged(frameBoundInfo, lastFrameBoundInfo) || layerChanged) {
+      // A transition can change the displayed shape even with identical endpoints.
+      if (layerChanged || (previous !== shape && !previous?.sameAs(shape))) {
         if (layerChanged) this.updatedLayers.add(previousLayer)
         this.updatedLayers.add(shape.layer)
       }

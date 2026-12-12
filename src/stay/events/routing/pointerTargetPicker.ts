@@ -33,7 +33,7 @@ export function createPointTargetPicker<TChild extends ChildIdentity>(
           const { width, height } = coordinateFrame.viewBounds
           return x >= 0 && y >= 0 && x <= width && y <= height
         }
-        return child.id === spatial || pointHits.contains(child, coordinates.content, coordinates.viewIndex)
+        return pointHits.contains(child, coordinates.content, coordinates.viewIndex, spatial)
       })
     },
   }

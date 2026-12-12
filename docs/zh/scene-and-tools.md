@@ -185,7 +185,7 @@ const inside = tools.getChildrenByArea(
 )
 ```
 
-`getContainPointChildren()` 调用每个 Child 的 `containsPointer()`。它依赖 Shape 的 `contains()`，所以文字和线段等默认不可命中的 Shape 需要由同一 Child 中的可命中几何体提供交互区域。
+调用 `getContainPointChildren()` 时，画布先求出一次最前方的三维命中结果，再按 `Child.containsPointer()` 相同的规则筛选。命中该三维对象或命中即时二维几何都能选中 Child。文字和线段默认没有命中区域，可在同一 Child 内组合可命中的几何图形。
 
 `getChildrenByArea()` 当前判断每个 Shape 的中心点是否落在区域内，不等同于“边界框完全包含”或“矩形相交”。如果产品需要框选相交语义，应在函数 selector 或业务层中明确实现并测试。
 

@@ -38,6 +38,9 @@ export interface SpatialBoxProps extends AnimatedShapeProps, Rect {
   intersect?: typeof intersectSpatialBox
 }
 
+const dimensions = ["x", "y", "width", "height", "depth", "yaw", "pitch"] as const
+type BoxDimensions = Required<Pick<SpatialBoxProps, typeof dimensions[number]>>
+
 /** A solid box projected into its layout rectangle. Uses fillConfig only. */
 export class SpatialBox extends AnimatedShape {
   x: number
@@ -83,7 +86,10 @@ export class SpatialBox extends AnimatedShape {
     const { color } = this.fillConfig
     const painted = projectBoxFaces(projection, (normal, viewNormal, corners, indices) => {
       const { r, g, b } = this.shade({ normal, viewNormal, color })
-      context.fillStyle = rgbaToString({ r, g, b, a: color.a })
+      // Canvas implementations with integer RGB parsers still accept fractional alpha.
+      context.fillStyle = rgbaToString({
+        r: Math.round(r), g: Math.round(g), b: Math.round(b), a: color.a,
+      })
       context.beginPath()
       const first = corners[indices[0]]
       context.moveTo(first.x, first.y)
@@ -108,7 +114,7 @@ export class SpatialBox extends AnimatedShape {
     return { x: this.x, y: this.y, width: this.width, height: this.height }
   }
 
-  getTransProps() { return ["x", "y", "width", "height", "depth", "yaw", "pitch"] }
+  getTransProps() { return [...dimensions] }
 
   override getNonTransitionState() {
     return { ...super.getNonTransitionState(), shade: this.shade, intersect: this.intersect }
@@ -124,13 +130,11 @@ export class SpatialBox extends AnimatedShape {
   }
 
   childSameAs(shape: SpatialBox) {
-    return this.x === shape.x && this.y === shape.y &&
-      this.width === shape.width && this.height === shape.height && this.depth === shape.depth &&
-      this.yaw === shape.yaw && this.pitch === shape.pitch &&
-      this.shade === shape.shade && this.intersect === shape.intersect
+    for (const key of dimensions) if (this[key] !== shape[key]) return false
+    return this.shade === shape.shade && this.intersect === shape.intersect
   }
 
-  private dimensions() {
+  private dimensions(): BoxDimensions {
     return { ...this.getBound(), depth: this.depth, yaw: this.yaw, pitch: this.pitch }
   }
 
@@ -156,22 +160,17 @@ export class SpatialBox extends AnimatedShape {
   }
 
   private updateGeometry(props: Partial<SpatialBoxProps>) {
-    this.x = props.x ?? this.x
-    this.y = props.y ?? this.y
-    this.width = props.width ?? this.width
-    this.height = props.height ?? this.height
-    this.depth = props.depth ?? this.depth
-    this.yaw = props.yaw ?? this.yaw
-    this.pitch = props.pitch ?? this.pitch
+    for (const key of dimensions) this[key] = props[key] ?? this[key]
     this.area = this.width * this.height
   }
 
   update(props: Partial<SpatialBoxProps>): this {
+    this.applyUpdate(props)
     this.updateGeometry(props)
     this.shade = props.shade ?? this.shade
     this.intersect = props.intersect ?? this.intersect
     if (props.transition) this.transition = { ...this.transition, ...props.transition }
     this.globalConfig.gco = props.globalConfig?.gco ?? this.globalConfig.gco
-    return this.applyUpdate(props)
+    return this
   }
 }

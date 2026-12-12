@@ -164,6 +164,8 @@ Composite shapes can implement `containsImmediate(point)` to query only their 2D
 
 Spatial parts support `globalConfig.gco` values `source-over` (default) and `destination-over`. A back draw goes behind prior draws on the same layer. Upper layers stay above lower layers, including in captures. Other spatial compositing modes throw a `RangeError` when drawn. Existing 2D composition rules still apply.
 
+Composites that place parts behind other content on their layer can override `requiresIsolatedCapture()`. Return `super.requiresIsolatedCapture() || parts.some(part => part.requiresIsolatedCapture())` so region captures isolate that layer when needed.
+
 ## ShapeDrawProps
 
 | Field | Type | Meaning |

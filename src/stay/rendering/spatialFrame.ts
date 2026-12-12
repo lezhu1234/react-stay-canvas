@@ -18,9 +18,9 @@ export type RecordSpatialPart = (part: PresentedPart, behind: boolean) => void
 // Resolve the placement and identity at draw time. A reusable camera matrix or
 // viewport may be changed by the author as soon as the drawing callback returns.
 export function spatialPresenter(
-  { child, shapeName, shape }: RenderItem,
+  { child, shapeName }: RenderItem,
   record: RecordSpatialPart,
-  context?: DrawCanvasContext
+  context: DrawCanvasContext
 ) {
   const placement = child.getDrawPlacement()
   const childId = child.id
@@ -28,7 +28,31 @@ export function spatialPresenter(
     childId, shapeName, placement, intersect,
     viewProjection: viewProjection.slice(),
     viewport: { ...viewport },
-  }, (context?.globalCompositeOperation ?? shape.globalConfig.gco) === "destination-over")
+  }, context.globalCompositeOperation === "destination-over")
+}
+
+export interface ProjectedPresentation {
+  readonly item: RenderItem
+  readonly record: RecordSpatialPart
+}
+
+// A projected item first composites its parts on an isolated raster. Stacking
+// the completed raster behind the layer must not reverse its internal order.
+export function projectedPresenter({ item, record }: ProjectedPresentation, context: DrawCanvasContext) {
+  const behind = item.shape.globalConfig.gco === "destination-over"
+  const forward: PresentedPart[] = []
+  const reverse: PresentedPart[] = []
+  const collect: RecordSpatialPart = (part, localBehind) => {
+    const stack = localBehind === behind ? forward : reverse
+    stack.push(part)
+  }
+  return {
+    presentSpatial: spatialPresenter(item, collect, context),
+    commit() {
+      for (let i = reverse.length - 1; i >= 0; i--) record(reverse[i], behind)
+      for (const part of forward) record(part, behind)
+    },
+  }
 }
 
 function inViewport({ x, y }: PointType, rect: Rect) {

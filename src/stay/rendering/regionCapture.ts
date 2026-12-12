@@ -52,15 +52,12 @@ export function renderRegionToSurface<T extends HTMLCanvasElement | OffscreenCan
         executeCanvas2DRenderPlan({
           context, items, getNow: () => now,
           width: canvas.width, height: canvas.height, forceDraw: true,
-          getProjectiveQuality: ({ projection }) => {
-            if (!projection) throw new Error("projective quality requires a projective RenderItem")
-            return resolveCanvas2DProjectiveQuality({
-              mapping: projection.mapping,
-              outputWidth: surface.width, outputHeight: surface.height,
-              contentScaleX: targetSize.width / area.width,
-              contentScaleY: targetSize.height / area.height,
-            })
-          },
+          getProjectiveQuality: (mapping) => resolveCanvas2DProjectiveQuality({
+            mapping,
+            outputWidth: surface.width, outputHeight: surface.height,
+            contentScaleX: targetSize.width / area.width,
+            contentScaleY: targetSize.height / area.height,
+          }),
         })
       } finally {
         context.restore()

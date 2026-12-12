@@ -335,7 +335,7 @@ export abstract class InstantShape {
   /** Opt into picking the last presented surface instead of the current bounds. */
   isSpatial(): boolean { return false }
 
-  /** @internal Back draws must stay above the contents of lower canvas layers. */
+  /** Override in composites that draw spatial parts behind other parts of their layer. */
   requiresIsolatedCapture(): boolean {
     return this.globalConfig.gco === "destination-over" && this.isSpatial()
   }

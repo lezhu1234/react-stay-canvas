@@ -42,6 +42,40 @@ describe("SpatialBox playback, presentation and output", () => {
     expect(tools.getContainPointChildren({ selector: ".bar", point: { x: 30, y: 30 } })).toEqual([])
   })
 
+  it.each([
+    ["2D", Rectangle],
+    ["3D", SpatialBox],
+  ] as const)("moves a replaced %s slice only on seek, leaving its sibling layer untouched", (_, Shape) => {
+    const { stage, layers } = createStage({ width: 180, height: 60, layers: 3 })
+    onTestFinished(() => stage.destroy())
+    const { tools } = stage
+    const bar = tools.createChild({ id: "slot", className: "bar" })
+    const rect = {
+      y: 10, width: 40, height: 40, transition: { durationMs: 0 },
+      fillConfig: { color: { r: 15, g: 30, b: 40, a: 1 } },
+    }
+    bar.appendKeyFrame("body", new Shape({ ...rect, x: 10, layer: 0 }), false)
+    bar.appendKeyFrame("label", new Rectangle({ ...rect, x: 130, layer: 2 }), false)
+    const opacity = () => layers.map((layer, i) => pixel(layer, 30 + i * 60, 30)[3])
+    const hits = (x: number) => tools.getContainPointChildren({
+      selector: ".bar", point: { x, y: 30 },
+    }).map(child => child.id)
+    tools.progress({ timeMs: 0 })
+    expect(opacity()).toEqual([255, 0, 255])
+
+    bar.replaceSlice("body", [new Shape({ ...rect, x: 70, layer: 1 })], false)
+    tools.refresh()
+    expect(opacity()).toEqual([255, 0, 255])
+    expect(hits(30)).toEqual(["slot"])
+    expect(hits(90)).toEqual([])
+
+    expect(tools.progress({ timeMs: 0 }).updatedLayers).toEqual([0, 1])
+    expect(opacity()).toEqual([0, 255, 255])
+    expect(hits(30)).toEqual([])
+    expect(hits(90)).toEqual(["slot"])
+    expect(tools.progress({ timeMs: 0 }).updatedLayers).toEqual([])
+  })
+
   it("keeps destination-over local to its own layer when saving the displayed frame", async () => {
     const { stage, top } = createStage({ width: 60, height: 60, layers: 2 })
     onTestFinished(() => stage.destroy())

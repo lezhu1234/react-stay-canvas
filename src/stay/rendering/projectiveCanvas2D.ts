@@ -1,4 +1,4 @@
-import type { ShapeDrawProps } from "../../types/shapes"
+import type { ProjectedPresentation } from "./spatialFrame"
 import type { InstantShape } from "../../shapes/instantShape"
 import type { DrawCanvasContext } from "../../types/canvas"
 import type { PointType } from "../../types/geometry"
@@ -8,7 +8,6 @@ import type {
   ProjectiveRenderProjection,
 } from "./renderPlan"
 import {
-  positiveFinite,
   positiveInteger,
   rasterizeProjectiveShape,
   resolveProjectiveRasterSpec,
@@ -24,7 +23,7 @@ interface ProjectiveDrawProps {
   readonly width: number
   readonly height: number
   readonly forceDraw?: boolean
-  readonly presentSpatial?: ShapeDrawProps["presentSpatial"]
+  readonly spatial?: ProjectedPresentation
 }
 
 function rasterizeShape({
@@ -36,7 +35,7 @@ function rasterizeShape({
   width,
   height,
   forceDraw,
-  presentSpatial,
+  spatial,
 }: ProjectiveDrawProps) {
   const spec = resolveProjectiveRasterSpec(projection.mapping, rasterScale)
   return rasterizeProjectiveShape({
@@ -48,7 +47,7 @@ function rasterizeShape({
     width,
     height,
     forceDraw,
-    presentSpatial,
+    spatial,
   })
 }
 
@@ -150,8 +149,7 @@ function drawProjectedMesh(
   // Mesh density is deliberately supplied by the render caller. Canvas2D only
   // performs the requested affine triangle approximation; it does not invent a
   // viewport- or backend-specific projective error tolerance.
-  const columns = positiveInteger(mesh.columns, "projective mesh columns")
-  const rows = positiveInteger(mesh.rows, "projective mesh rows")
+  const { columns, rows } = mesh
   const { localDomain, localToContent } = projection.mapping
   const localPoint = (column: number, row: number) => ({
     x: localDomain.x + localDomain.width * column / columns,
@@ -195,11 +193,10 @@ function drawProjectedMesh(
 }
 
 export function executeCanvas2DProjectiveItem(props: ProjectiveDrawProps) {
-  const rasterScale = positiveFinite(props.rasterScale, "projective raster scale")
-  positiveInteger(props.mesh.columns, "projective mesh columns")
-  positiveInteger(props.mesh.rows, "projective mesh rows")
-  const surface = rasterizeShape({ ...props, rasterScale })
-  const { context, shape, projection, mesh } = props
+  const { context, shape, projection, mesh, rasterScale } = props
+  positiveInteger(mesh.columns, "projective mesh columns")
+  positiveInteger(mesh.rows, "projective mesh rows")
+  const surface = rasterizeShape(props)
   context.save()
   try {
     context.globalCompositeOperation = shape.globalConfig.gco

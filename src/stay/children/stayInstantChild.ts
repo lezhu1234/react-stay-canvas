@@ -239,12 +239,12 @@ export class StayInstantChild<T extends InstantShape = InstantShape> {
   }
 
   containsPointer(point: ContentPoint, view?: number): boolean {
-    return this.canvas.pickSpatialAtContent(point, view)?.childId === this.id ||
-      this.containsImmediate(point, view)
+    return this.containsAt(point, view, this.canvas.pickSpatialAtContent(point, view)?.childId)
   }
 
   /** @internal Batch queries resolve the spatial target once for all Children. */
-  containsImmediate(point: ContentPoint, view?: number): boolean {
+  containsAt(point: ContentPoint, view?: number, spatialId?: string): boolean {
+    if (spatialId === this.id) return true
     const localPoint = this.toLocalPoint(point)
     if (!localPoint) return false
     for (const shape of this.shapeMap.values()) {

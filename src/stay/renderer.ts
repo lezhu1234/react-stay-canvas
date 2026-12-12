@@ -196,12 +196,7 @@ export class Renderer {
         getNow: () => now,
         width: frame.viewBounds.width,
         height: frame.viewBounds.height,
-        getProjectiveQuality: ({ projection }) => {
-          if (!projection) {
-            throw new Error("projective quality requires a projective RenderItem")
-          }
-          return quality(projection.mapping)
-        },
+        getProjectiveQuality: quality,
       })
     })
     // Exit copies and parts removed by a later draw callback may still have painted.

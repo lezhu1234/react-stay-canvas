@@ -431,7 +431,7 @@ export function stayTools<Origin>(this: Stay<any, any, Origin>): StayTools<Origi
         ? this.root.pickSpatialAtContent(point, view)
         : undefined
       let hitChildren: StayInstantChild[] = selectorChildren.filter((c: StayInstantChild) =>
-        c.id === spatial?.childId || stayInstantChildPointHits.contains(c, point, view)
+        stayInstantChildPointHits.contains(c, point, view, spatial?.childId)
       )
 
       if (!withRoot) {

@@ -164,6 +164,8 @@ interface CanvasGlobalProps {
 
 三维部件支持同一图层内的前叠（`globalConfig.gco: "source-over"`，默认）和后叠（`destination-over`）。后叠只填补本层已有图形未遮挡的位置。上层仍位于下层之前，保存时保留这一顺序。其他三维合成模式在绘制时抛出 `RangeError`。二维图形沿用原有规则。
 
+组合形状在本层向后绘制子部件时，覆盖 `requiresIsolatedCapture()`。返回 `super.requiresIsolatedCapture() || parts.some(part => part.requiresIsolatedCapture())`，让区域输出按需独立合成该层。
+
 ## ShapeDrawProps
 
 | 字段 | 类型 | 说明 |

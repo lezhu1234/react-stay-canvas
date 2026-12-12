@@ -3,6 +3,7 @@ import type { DrawCanvasContext } from "../../types/canvas"
 import {
   resolveRenderItemProjection,
   type ProjectiveMesh,
+  type ProjectiveRenderProjection,
   type RenderItem,
 } from "./renderPlan"
 import { executeCanvas2DProjectiveItem } from "./projectiveCanvas2D"
@@ -15,7 +16,7 @@ interface Canvas2DRenderProps {
   readonly height: number
   readonly forceDraw?: boolean
   readonly recordSpatial?: RecordSpatialPart
-  readonly getProjectiveQuality?: (item: RenderItem) => {
+  readonly getProjectiveQuality?: (mapping: ProjectiveRenderProjection["mapping"]) => {
     readonly mesh: ProjectiveMesh
     readonly rasterScale: number
   }
@@ -34,15 +35,12 @@ export function executeCanvas2DRenderPlan({
   for (const item of items) {
     const { child, shape } = item
     const projection = resolveRenderItemProjection(item)
-    const presentSpatial = recordSpatial && shape.isSpatial()
-      ? spatialPresenter(item, recordSpatial, projection ? undefined : context)
-      : undefined
+    const record = recordSpatial && shape.isSpatial() ? recordSpatial : undefined
     if (projection) {
       if (!getProjectiveQuality) {
         throw new Error("projective Canvas2D rendering requires explicit quality")
       }
-      const projectiveItem = { ...item, projection }
-      const quality = getProjectiveQuality(projectiveItem)
+      const quality = getProjectiveQuality(projection.mapping)
       executeCanvas2DProjectiveItem({
         context,
         shape,
@@ -53,7 +51,7 @@ export function executeCanvas2DRenderPlan({
         width,
         height,
         forceDraw,
-        presentSpatial,
+        spatial: record ? { item, record } : undefined,
       })
       continue
     }
@@ -70,7 +68,7 @@ export function executeCanvas2DRenderPlan({
         width,
         height,
         forchDraw: forceDraw,
-        presentSpatial,
+        presentSpatial: record && spatialPresenter(item, record, context),
       })
     } finally {
       context.restore()

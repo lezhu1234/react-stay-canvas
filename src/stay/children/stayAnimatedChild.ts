@@ -246,7 +246,8 @@ export class StayAnimatedChild<
       }
 
       const lastFrameBoundInfo = this.frameMapInfo.get(name)
-      const previousLayer = lastFrameBoundInfo?.shape.layer
+      // A replaced slice loses its timing bounds before its visible shape changes.
+      const previousLayer = lastFrameBoundInfo?.shape.layer ?? this.shapeMap.get(name)?.layer
       const layerChanged = previousLayer !== undefined && previousLayer !== shape.layer
 
       if (hasFrameBoundInfoChanged(frameBoundInfo, lastFrameBoundInfo) || layerChanged) {

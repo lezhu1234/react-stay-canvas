@@ -1,4 +1,4 @@
-import type { ShapeDrawProps } from "../../types/shapes"
+import { projectedPresenter, type ProjectedPresentation } from "./spatialFrame"
 import type { InstantShape } from "../../shapes/instantShape"
 import type { DrawCanvasContext } from "../../types/canvas"
 import type { FiniteProjectiveMapping } from "../transforms/projective2D"
@@ -18,7 +18,7 @@ interface ProjectiveRasterProps {
   readonly width: number
   readonly height: number
   readonly forceDraw?: boolean
-  readonly presentSpatial?: ShapeDrawProps["presentSpatial"]
+  readonly spatial?: ProjectedPresentation
 }
 
 export function positiveInteger(value: number, name: string) {
@@ -54,9 +54,9 @@ export function resolveProjectiveRasterSpec(
 }
 
 export function assertProjectiveShapeCanRasterize(shape: InstantShape) {
-  // The projected mesh applies the same stacking order to the target layer.
-  if (shape.isSpatial() && shape.globalConfig.gco === "destination-over") return
-  if (shape.globalConfig.gco !== "source-over") {
+  // Spatial draws validate their own composition in InstantShape.draw. Only
+  // planar shapes have an extra restriction specific to projective placement.
+  if (shape.globalConfig.gco !== "source-over" && !shape.isSpatial()) {
     throw new RangeError(
       "projective rendering currently supports source-over Shapes"
     )
@@ -98,7 +98,7 @@ export function rasterizeProjectiveShape({
   width,
   height,
   forceDraw,
-  presentSpatial,
+  spatial,
 }: ProjectiveRasterProps) {
   assertProjectiveShapeCanRasterize(shape)
   const surface = createRasterSurface(targetCanvas, spec.width, spec.height)
@@ -114,14 +114,16 @@ export function rasterizeProjectiveShape({
       -localDomain.x * spec.scale,
       -localDomain.y * spec.scale
     )
+    const group = spatial && projectedPresenter(spatial, surface.context)
     shape.draw({
       context: surface.context,
       now,
       width,
       height,
       forchDraw: forceDraw,
-      presentSpatial,
+      presentSpatial: group?.presentSpatial,
     })
+    group?.commit()
   } finally {
     surface.context.restore()
   }

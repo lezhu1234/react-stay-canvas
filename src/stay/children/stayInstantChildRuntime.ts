@@ -13,5 +13,5 @@ export function includesPointerCandidate<T>(candidates: readonly T[], root: T) {
 }
 
 export const stayInstantChildPointHits: ChildPointHitRuntime<StayInstantChild> = {
-  contains: (child, point, view) => child.containsImmediate(point, view),
+  contains: (child, point, view, spatialId) => child.containsAt(point, view, spatialId),
 }

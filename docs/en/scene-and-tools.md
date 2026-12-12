@@ -185,7 +185,7 @@ const inside = tools.getChildrenByArea(
 )
 ```
 
-`getContainPointChildren()` calls each Child's `containsPointer()`, which depends on Shape `contains()` implementations. Text and lines are not hittable by default, so group them with hittable geometry when they need an interaction region.
+For `getContainPointChildren()`, the canvas resolves the foremost spatial hit once and uses the same rule as `Child.containsPointer()`. A matching spatial target or a hit on immediate 2D geometry selects the Child. Text and lines have no default hit region, so group them with hittable geometry when needed.
 
 `getChildrenByArea()` currently checks whether the center of any Shape lies inside the area. It is not equivalent to full bounding-box containment or rectangle intersection. Implement and test those product semantics explicitly in a function selector or application layer when required.
 

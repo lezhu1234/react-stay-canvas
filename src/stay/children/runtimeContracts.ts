@@ -15,7 +15,7 @@ export interface ChildLayerRuntime<TChild extends ChildIdentity> {
 
 /** Backend-owned point hit testing used by pointer target resolution. */
 export interface ChildPointHitRuntime<TChild extends ChildIdentity> {
-  contains(child: TChild, point: ContentPoint, view?: number): boolean
+  contains(child: TChild, point: ContentPoint, view?: number, spatialId?: string): boolean
 }
 
 /** Backend-owned history participation and snapshot capture. */

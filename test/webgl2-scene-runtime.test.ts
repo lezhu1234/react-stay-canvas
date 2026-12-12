@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
 import {
   identityMatrix4,
@@ -645,7 +645,7 @@ describe("internal WebGL2 scene runtime", () => {
     runtime.dispose()
   })
 
-  it("uploads and blends straight-alpha textures in the depth-sorted transparent queue", () => {
+  it("blends straight-alpha textures and prepares refraction only while Glass is present", () => {
     const canvas = document.createElement("canvas")
     canvas.width = 240
     canvas.height = 160
@@ -690,6 +690,22 @@ describe("internal WebGL2 scene runtime", () => {
     const glassDrawOrder = gl.spies.drawElements.mock.invocationCallOrder[1]
     expect(resolveOrder).toBeLessThan(transparentDrawOrder)
     expect(transparentDrawOrder).toBeLessThan(glassDrawOrder)
+
+    gl.spies.blitFramebuffer.mockClear()
+    gl.spies.generateMipmap.mockClear()
+    gl.spies.drawElements.mockClear()
+    gl.spies.blendFunc.mockClear()
+    runtime.render([transparentImage], camera())
+
+    expect(gl.spies.drawElements).toHaveBeenCalledOnce()
+    expect(gl.spies.blendFunc).toHaveBeenCalledWith(
+      gl.spies.ONE,
+      gl.spies.ONE_MINUS_SRC_ALPHA,
+    )
+    expect(gl.spies.generateMipmap).not.toHaveBeenCalled()
+    expect(gl.spies.blitFramebuffer).toHaveBeenCalledOnce()
+    expect(gl.spies.drawElements.mock.invocationCallOrder[0])
+      .toBeLessThan(gl.spies.blitFramebuffer.mock.invocationCallOrder[0])
     runtime.dispose()
   })
 
@@ -1305,8 +1321,14 @@ describe("internal WebGL2 scene runtime", () => {
       shadow: { mapSize: 128 },
     })
 
-    runtime.render([opaqueCaster, glassCaster, receiver], camera(), [light])
+    const meshes = [opaqueCaster, glassCaster, receiver]
+    const materials = meshes.map((mesh) => vi.spyOn(mesh, "getMaterial"))
+    const sortCenter = vi.spyOn(glassCaster, "getWorldBoundsCenter")
 
+    runtime.render(meshes, camera(), [light])
+
+    for (const read of materials) expect(read).toHaveBeenCalledOnce()
+    expect(sortCenter).toHaveBeenCalledOnce()
     expect(gl.spies.createFramebuffer).toHaveBeenCalledTimes(4)
     expect(gl.spies.createTexture).toHaveBeenCalledTimes(4)
     expect(gl.spies.shaderSource.mock.calls.some(([, source]) =>

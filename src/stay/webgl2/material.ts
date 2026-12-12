@@ -365,7 +365,7 @@ export function meshMaterialUsesLighting(material: MeshMaterial) {
     || material instanceof GlassMaterial
 }
 
-/** @internal Transparent materials are depth-sorted and blended after the opaque resolve. */
+/** @internal Transparent materials are depth-sorted and blended after opaque draws. */
 export function meshMaterialIsTransparent(material: MeshMaterial) {
   return material instanceof GlassMaterial || material instanceof TransparentImageMaterial
 }

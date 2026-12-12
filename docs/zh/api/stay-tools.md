@@ -204,7 +204,7 @@ Material 与 Light 的 RGB 值按 sRGB 显示颜色传入。renderer 会在着�
 
 体积吸收遵循 Beer-Lambert 透射模型。`attenuationColor` 表示光线在介质内经过 `attenuationDistance` 个 world unit 后剩余的 RGB 颜色，因此每个通道的透射率为 `attenuationColor ** (thickness / attenuationDistance)`。attenuation color 默认白色；不传 `attenuationDistance` 表示无限距离，即不发生吸收。显式距离必须为正的有限数，颜色通道必须是 `0` 到 `1` 的有限数。`color` 仍描述玻璃边界的 tint，attenuation 则描述体积内部的损耗。当前材质直接把 `thickness` 当作完整传播距离，不会根据 Mesh 几何或厚度纹理推导路径长度。
 
-Scene-color 折射刻意限制在当前图层内：它可以扭曲同一 WebGL2 图层中更早绘制的 opaque Mesh。非空场景会画入持久的线性 RGBA8 color target 与共享 depth buffer；当 RGBA8 和 depth 都支持时，该 target 会保留 context 可用的 MSAA sample count。透明队列非空时，renderer 会先 resolve 并生成 opaque color mip，使 Glass 无需产生 framebuffer feedback 就能采样；完整线性画面随后再次 resolve 并输出到浏览器。没有透明 Mesh 的帧只需要最终一次 resolve。输出 pass 会适配 context 的 alpha 与 premultiplied-alpha 属性。
+Scene-color 折射刻意限制在当前图层内：它可以扭曲同一 WebGL2 图层中更早绘制的 opaque Mesh。非空场景会画入持久的线性 RGBA8 color target 与共享 depth buffer；当 RGBA8 和 depth 都支持时，该 target 会保留 context 可用的 MSAA sample count。仅当透明队列包含 Glass 时，renderer 才会在绘制透明 Mesh 前 resolve 不透明场景颜色并生成多级纹理，供 Glass 采样，避免 framebuffer feedback。所有非空场景都会在绘制完成后执行最终一次 resolve 并输出到浏览器。没有 Glass 的帧只需要这一次 resolve。输出 pass 会适配 context 的 alpha 与 premultiplied-alpha 属性。
 
 WebGL2 layer config 提供 `EnvironmentMap` 时，其 RGBA8 byte 按 sRGB 解释。Standard 与 Glass 会按 world-space 经纬反射方向采样由硬件完成解码的 texture，并使用各自 roughness 选择 mip LOD。environment 属于图层显示状态，不进入 Material History 或场景传输。折射仍不能采样 Canvas 后面的 DOM/CSS 内容或其他透明 Mesh。当前线性 target 仍是 LDR RGBA8：它不会保留大于 `1` 的辐射值，也不提供 exposure、tone mapping、HDR 预过滤辐射或物理多表面透射。
 

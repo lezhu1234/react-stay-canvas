@@ -1,11 +1,10 @@
-import { StayInstantChild } from "../stay/children/stayInstantChild"
+import type { StayInstantChild } from "../stay/children/stayInstantChild"
 import { shapeUpdateEventEmitter } from "./shapeUpdateEventEmitter"
 import type { valueof } from "../types/common"
 import type { EasingFunction } from "../types/animation"
 import type { DrawCanvasContext } from "../types/canvas"
 import type { Dict } from "../types/common"
 import type { Coordinate, PointType, Rect } from "../types/geometry"
-import { SHAPE_DRAW_TYPES } from "../userConstants"
 import type {
   ShapeDrawProps,
   ShapeProps,
@@ -20,6 +19,9 @@ import W3Color, { RGB, RGBA, rgbaToString } from "../vendor/w3color"
 
 export const ZeroColor: RGBA = { a: 0, r: 0, g: 0, b: 0 }
 export const BlackColor: RGBA = { a: 1, r: 0, g: 0, b: 0 }
+
+export const FRONT_DRAW = "source-over"
+export const BACK_DRAW = "destination-over"
 
 function mergeDefinedConfig<T extends object>(target: T, config?: Partial<T>): T {
   if (!config) return target
@@ -105,7 +107,7 @@ export abstract class InstantShape {
     this.strokeConfig = mergeDefinedConfig(defaultStrokeConfig(), strokeConfig)
     this.fillConfig = mergeDefinedConfig(defaultFillConfig(), fillConfig)
     this.globalConfig = mergeDefinedConfig<Required<CanvasGlobalProps>>({
-      gco: "source-over",
+      gco: FRONT_DRAW,
     }, globalConfig)
 
     this.zoomY = zoomY ?? 1
@@ -185,7 +187,7 @@ export abstract class InstantShape {
 
   private drawComposition() {
     const { gco } = this.globalConfig
-    if (gco !== "source-over" && gco !== "destination-over" && this.isSpatial()) {
+    if (gco !== FRONT_DRAW && gco !== BACK_DRAW && this.isSpatial()) {
       throw new RangeError("Spatial shapes support only source-over and destination-over composition")
     }
     return gco
@@ -339,7 +341,7 @@ export abstract class InstantShape {
 
   /** Composites also check their parts for back draws within the same layer. */
   requiresIsolatedCapture(): boolean {
-    return this.globalConfig.gco === "destination-over"
+    return this.globalConfig.gco === BACK_DRAW
   }
 
   /** Only 2D geometry participates in live pointer queries before the next paint. */

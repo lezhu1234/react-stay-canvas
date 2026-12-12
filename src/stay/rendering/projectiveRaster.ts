@@ -1,5 +1,5 @@
 import { projectedPresenter, type ProjectedPresentation } from "./spatialFrame"
-import type { InstantShape } from "../../shapes/instantShape"
+import { FRONT_DRAW, type InstantShape } from "../../shapes/instantShape"
 import type { DrawCanvasContext } from "../../types/canvas"
 import type { FiniteProjectiveMapping } from "../transforms/projective2D"
 
@@ -56,7 +56,7 @@ export function resolveProjectiveRasterSpec(
 export function assertProjectiveShapeCanRasterize(shape: InstantShape) {
   // Spatial draws validate their own composition in InstantShape.draw. Only
   // planar shapes have an extra restriction specific to projective placement.
-  if (shape.globalConfig.gco !== "source-over" && !shape.isSpatial()) {
+  if (shape.globalConfig.gco !== FRONT_DRAW && !shape.isSpatial()) {
     throw new RangeError(
       "projective rendering currently supports source-over Shapes"
     )

@@ -306,7 +306,7 @@ export class StayAnimatedChild<
       this.updatedLayers = previousUpdatedLayers
     }
 
-    this.sampledShapes = new Map(previousSamples)
+    // setCurrentTime replaces the sample map but adds dirty layers in place.
     this.updatedLayers = new Set(previousUpdatedLayers)
     try {
       this.setCurrentTime(props)

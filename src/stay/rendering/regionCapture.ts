@@ -65,9 +65,8 @@ export function renderRegionToSurface<T extends HTMLCanvasElement | OffscreenCan
     }
 
     const layers = Array.from({ length: canvas.layerCount }, (_, index) =>
-      createLayerRenderPlan(children, index).items)
+      createLayerRenderPlan(children, index).items).filter(items => items.length)
     for (const [index, items] of layers.entries()) {
-      if (!items.length) continue
       if (index === 0 || !items.some(({ shape }) => shape.requiresIsolatedCapture())) {
         drawLayer(context, items)
         continue

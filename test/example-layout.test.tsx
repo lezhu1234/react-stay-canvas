@@ -54,7 +54,7 @@ import {
   COORDINATE_CONSOLE_CONTROL_NAMES,
   coordinateConsoleControlRects,
   coordinateConsoleIsCompact,
-  createFrontFacingPanelDefinition,
+  createCoordinateProjection,
   createCoordinateSceneLayout,
   createPlaneBevelFaceProfile,
   createPlaneBasis,
@@ -467,9 +467,7 @@ describe("Example Canvas workspace", () => {
 
   it("places the Output frame front-on at the shared WebGL ground", () => {
     const definitions = createPlaneDefinitions(1390, 578, COORDINATE_PLANE_DOMAIN)
-    const output = createFrontFacingPanelDefinition(
-      1390,
-      578,
+    const output = createCoordinateProjection(1390, 578).groundedPanel(
       { x: 958, y: 58, width: 420, height: 482 },
       definitions,
     )
@@ -1177,9 +1175,7 @@ describe("Example Canvas workspace", () => {
       expect(layout.output.x).toBeGreaterThanOrEqual(0)
       expect(layout.output.x + layout.output.width).toBeLessThanOrEqual(width)
       expect(layout.console.y).toBeGreaterThanOrEqual(0)
-      const output = createFrontFacingPanelDefinition(
-        width,
-        height,
+      const output = createCoordinateProjection(width, height).groundedPanel(
         layout.output,
         createPlaneDefinitions(width, height, COORDINATE_PLANE_DOMAIN),
       )

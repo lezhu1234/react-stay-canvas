@@ -131,9 +131,12 @@ function sceneVerticalLayout(height: number) {
     consoleHeight: 144, consoleBottom: 12, outputY: 96, outputHeight: 460,
     gap: 20, outputHeaderHeight: 76, outputGroundGap: 36,
   }
+  const outputHeight = 500
+  // Keep the bottom edge below the horizon even after the panel stops growing.
+  const outputY = Math.round(height * 0.166 + Math.max(0, height / 2 - outputHeight))
   return {
-    consoleHeight: 162, consoleBottom: 57, outputY: Math.round(Math.min(166, height * 0.166)),
-    outputHeight: 500, gap: 16, outputHeaderHeight: 70, outputGroundGap: 28,
+    consoleHeight: 162, consoleBottom: 57, outputY,
+    outputHeight, gap: 16, outputHeaderHeight: 70, outputGroundGap: 28,
   }
 }
 
@@ -370,7 +373,6 @@ export function createCoordinateProjection(width: number, height: number) {
 
   return {
     project: (point: Vector3) => projectCoordinateWorldPoint(width, height, point, matrix),
-    rayAt,
     atDepth,
     quadAtDepth,
     groundedPanel,
@@ -525,18 +527,6 @@ export function createPlaneDefinitions(
     view: definition("view", 1),
     content: definition("content", 2),
   }
-}
-
-export function createFrontFacingPanelDefinition(
-  viewWidth: number,
-  viewHeight: number,
-  frame: Readonly<Rect>,
-  definitions: Readonly<Record<PlaneName, PlaneDefinition>>,
-): PlaneDefinition {
-  if (viewWidth <= 0 || viewHeight <= 0) {
-    throw new RangeError("front-facing panel frame and view must have positive dimensions")
-  }
-  return createCoordinateProjection(viewWidth, viewHeight).groundedPanel(frame, definitions)
 }
 
 function frontFacingPanel(

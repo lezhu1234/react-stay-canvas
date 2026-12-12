@@ -1,3 +1,4 @@
+import { BACK_DRAW } from "../../shapes/instantShape"
 import type { DrawCanvasContext } from "../../types/canvas"
 import type { ContentPoint, ViewPoint } from "../../types/coordinates"
 import type { PointType, Rect } from "../../types/geometry"
@@ -28,7 +29,7 @@ export function spatialPresenter(
     childId, shapeName, placement, intersect,
     viewProjection: viewProjection.slice(),
     viewport: { ...viewport },
-  }, context.globalCompositeOperation === "destination-over")
+  }, context.globalCompositeOperation === BACK_DRAW)
 }
 
 export interface ProjectedPresentation {
@@ -39,7 +40,7 @@ export interface ProjectedPresentation {
 // A projected item first composites its parts on an isolated raster. Stacking
 // the completed raster behind the layer must not reverse its internal order.
 export function projectedPresenter({ item, record }: ProjectedPresentation, context: DrawCanvasContext) {
-  const behind = item.shape.globalConfig.gco === "destination-over"
+  const behind = item.shape.globalConfig.gco === BACK_DRAW
   const forward: PresentedPart[] = []
   const reverse: PresentedPart[] = []
   const collect: RecordSpatialPart = (part, localBehind) => {

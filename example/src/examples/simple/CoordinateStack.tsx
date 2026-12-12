@@ -55,6 +55,7 @@ import {
   coordinateConsoleControlRects,
   coordinateConsoleIsCompact,
   createCoordinateCamera,
+  createCoordinateProjection,
   createCoordinateSceneLayout,
   createFrontFacingPanelDefinition,
   createPlaneBevelFaceProfile,
@@ -70,12 +71,10 @@ import {
   planeWorldPoint,
   PLANE_GRID_COLUMNS,
   PLANE_GRID_ROWS,
-  projectCoordinateWorldPoint,
   projectPlanePoint,
   rectMeshGeometry,
   roundedRectMeshGeometry,
   screenFacingWorldQuad,
-  screenCoordinateToWorldAtDepth,
   transparentMeshColor,
   worldLineMeshGeometry,
   type PlaneBasis,
@@ -328,47 +327,28 @@ const PLANE_FACE_OPTICS: Readonly<Record<PlaneName, Readonly<{
   },
 }
 
-function coordinatePlaneFaceScreenPoint(
-  plane: PlaneDefinition,
-  basis: PlaneBasis,
-  viewSize: Readonly<{ width: number; height: number }>,
-  horizontal: number,
-  vertical: number,
-) {
-  const localWidth = plane.width - PLANE_FACE_INSET * 2
-  const localHeight = plane.height - PLANE_FACE_INSET * 2
-  return projectCoordinateWorldPoint(
-    viewSize.width,
-    viewSize.height,
-    planeWorldPoint(plane, basis, {
-      x: PLANE_FACE_INSET + horizontal * localWidth,
-      y: PLANE_FACE_INSET + vertical * localHeight,
-    }, PLANE_FACE_DEPTH_OFFSET),
-  )
-}
-
 function createCoordinatePlaneReflectionPosition(
   plane: PlaneDefinition,
   basis: PlaneBasis,
   viewSize: Readonly<{ width: number; height: number }>,
   screenAngle: number,
 ) {
+  const { project } = createCoordinateProjection(viewSize.width, viewSize.height)
+  const localWidth = plane.width - PLANE_FACE_INSET * 2
+  const localHeight = plane.height - PLANE_FACE_INSET * 2
+  const screenPoint = (horizontal: number, vertical: number) =>
+    project(planeWorldPoint(plane, basis, {
+      x: PLANE_FACE_INSET + horizontal * localWidth,
+      y: PLANE_FACE_INSET + vertical * localHeight,
+    }, PLANE_FACE_DEPTH_OFFSET))
   const angle = screenAngle * Math.PI / 180
   const screenGradient = { x: Math.cos(angle), y: Math.sin(angle) }
-  const center = coordinatePlaneFaceScreenPoint(plane, basis, viewSize, 0.5, 0.5)
+  const center = screenPoint(0.5, 0.5)
   const derivativeStep = 1 / PLANE_FACE_TEXTURE_SIZE
-  const left = coordinatePlaneFaceScreenPoint(
-    plane, basis, viewSize, 0.5 - derivativeStep, 0.5,
-  )
-  const right = coordinatePlaneFaceScreenPoint(
-    plane, basis, viewSize, 0.5 + derivativeStep, 0.5,
-  )
-  const top = coordinatePlaneFaceScreenPoint(
-    plane, basis, viewSize, 0.5, 0.5 - derivativeStep,
-  )
-  const bottom = coordinatePlaneFaceScreenPoint(
-    plane, basis, viewSize, 0.5, 0.5 + derivativeStep,
-  )
+  const left = screenPoint(0.5 - derivativeStep, 0.5)
+  const right = screenPoint(0.5 + derivativeStep, 0.5)
+  const top = screenPoint(0.5, 0.5 - derivativeStep)
+  const bottom = screenPoint(0.5, 0.5 + derivativeStep)
   const horizontalResponse = (
     (right.x - left.x) * screenGradient.x
     + (right.y - left.y) * screenGradient.y
@@ -386,9 +366,7 @@ function createCoordinatePlaneReflectionPosition(
   // projective interpolation. Normalizing by the center Jacobian preserves the
   // existing UV-ramp amplitude while the projected pane changes responsively.
   return (horizontal: number, vertical: number) => {
-    const screen = coordinatePlaneFaceScreenPoint(
-      plane, basis, viewSize, horizontal, vertical,
-    )
+    const screen = screenPoint(horizontal, vertical)
     return (
       (screen.x - center.x) * screenGradient.x
       + (screen.y - center.y) * screenGradient.y
@@ -1391,8 +1369,9 @@ function opticalPlaneVolumeProfileGeometry(
     positions[index * 6 + 1],
     positions[index * 6 + 2],
   ]
+  const projection = createCoordinateProjection(viewSize.width, viewSize.height)
   const frontScreen = Array.from({ length: uniquePairCount }, (_, index) =>
-    projectCoordinateWorldPoint(viewSize.width, viewSize.height, frontWorld(index)))
+    projection.project(frontWorld(index)))
 
   for (let index = 0; index < uniquePairCount; index += 1) {
     const front = frontScreen[index]
@@ -1409,18 +1388,14 @@ function opticalPlaneVolumeProfileGeometry(
     // the transmissive face. Otherwise the face composites over the inward
     // shoulder and collapses the authored profile into a one-pixel outline.
     const profileDepth = -frontWorld(index)[2] - 0.001
-    const expandedBack = screenCoordinateToWorldAtDepth(
-      viewSize.width,
-      viewSize.height,
+    const expandedBack = projection.atDepth(
       {
         x: front.x + outward.x * support.outside,
         y: front.y + outward.y * support.outside,
       },
       profileDepth,
     )
-    const expandedFront = screenCoordinateToWorldAtDepth(
-      viewSize.width,
-      viewSize.height,
+    const expandedFront = projection.atDepth(
       {
         x: front.x - outward.x * support.inside,
         y: front.y - outward.y * support.inside,

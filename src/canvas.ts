@@ -6,6 +6,8 @@ import type {
   OffscreenCanvasSurfaceOptions,
 } from "./types/canvas"
 import type { ViewPoint } from "./types/coordinates"
+import type { SpatialHit } from "./types/shapes"
+import type { RecordSpatialPart } from "./stay/rendering/spatialFrame"
 import type { Rect } from "./types/geometry"
 import { clientToView, type SurfaceMetrics } from "./stay/coordinates/coordinateSystem"
 import { clearUnownedCanvas2DContext } from "./stay/rendering/canvas2DLayerRuntime"
@@ -202,10 +204,21 @@ export class Canvas {
     return platform
   }
 
+  /** @internal Only live renderer passes collect presented parts. */
+  withLayerFrame(
+    layerIndex: number,
+    transform: { offsetX: number; offsetY: number; scale: number },
+    draw: (context: DrawCanvasContext, record: RecordSpatialPart) => void
+  ): void
   withLayerFrame(
     layerIndex: number,
     transform: { offsetX: number; offsetY: number; scale: number },
     draw: (context: DrawCanvasContext) => void
+  ): void
+  withLayerFrame(
+    layerIndex: number,
+    transform: { offsetX: number; offsetY: number; scale: number },
+    draw: (context: DrawCanvasContext, record: RecordSpatialPart) => void
   ) {
     const runtime = this.layerRuntimes[layerIndex]
     if (runtime.backend !== "canvas2d") {
@@ -220,6 +233,26 @@ export class Canvas {
       transform,
       draw
     )
+  }
+
+  /** @internal Resolve content coordinates lazily only if the view has spatial parts. */
+  pickSpatial(point: ViewPoint | (() => ViewPoint), view = 0): SpatialHit | undefined {
+    for (let layer = this.layerCount - 1; layer >= 0; layer--) {
+      const runtime = this.layerRuntimes[layer]
+      if (runtime.backend !== "canvas2d" || !runtime.spatial || this.layerViews[layer] !== view) continue
+      if (typeof point === "function") point = point()
+      const hit = runtime.spatial.pick(point, view, layer)
+      if (hit) return hit
+    }
+  }
+
+  /** @internal Removal ends pick eligibility even before the next paint. */
+  discardSpatial(removed: (childId: string, shapeName: string) => boolean) {
+    for (const runtime of this.layerRuntimes) {
+      if (runtime.backend !== "canvas2d" || !runtime.spatial) continue
+      runtime.spatial.discard(removed)
+      if (!runtime.spatial.parts.length) runtime.spatial = undefined
+    }
   }
 
   getLayerBackend(layerIndex: number) {

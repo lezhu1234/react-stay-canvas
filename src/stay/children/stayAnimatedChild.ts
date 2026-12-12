@@ -559,6 +559,7 @@ export class StayAnimatedChild<
     const compiledTimeline = this.compileTimeline(frameMap, prependZeroShape)
 
     this.getLayers().forEach((layer) => this.updatedLayers.add(layer))
+    this.discardRemovedParts(this.shapeFramesMap, compiledTimeline)
     this.shapeFramesMap = compiledTimeline
     this.frameMapInfo = new Map()
     this.refreshTotalDurationMs()

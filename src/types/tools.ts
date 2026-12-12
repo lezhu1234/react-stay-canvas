@@ -1,3 +1,4 @@
+import type { SpatialHit } from "./shapes"
 import type Canvas from "../canvas"
 import type { InstantShape } from "../shapes/instantShape"
 import type { StayAnimatedChild } from "../stay/children/stayAnimatedChild"
@@ -79,6 +80,8 @@ export interface StayCoordinates {
 }
 
 export interface BasicTools<Origin = Event> {
+  /** Topmost presented spatial surface at a logical view point. */
+  pickSpatial: (point: ViewPoint, view?: number) => SpatialHit | undefined
   readonly coordinates: StayCoordinates
   readonly viewport: StayViewport
   appendChild: <T extends InstantShape>(props: AppendChildProps<T>) => StayInstantChild<T>

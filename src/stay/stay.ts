@@ -367,6 +367,7 @@ class Stay<EventName extends string, HistorySnapshot = unknown, Origin = Event> 
   removeChildById(id: string) {
     const child = this.children.delete(id)
     if (child) {
+      this.root.discardSpatial((childId) => childId === id)
       stayChildLayers.occupiedLayers(child).forEach((layer) => {
         this.forceUpdateLayer(layer)
       })

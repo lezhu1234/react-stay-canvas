@@ -1,8 +1,11 @@
 import {
   PerspectiveCamera,
   projectivePlacementFromQuad,
+  projectWorldPoint,
+  viewRay,
   type ChildPlacement,
   type Coordinate,
+  type Matrix4,
   type MeshColor,
   type MeshGeometryInput,
   type Rect,
@@ -22,6 +25,7 @@ export const PLANE_GRID_ROWS = 10
 const CAMERA_FIELD_OF_VIEW = Math.PI / 3.4
 const CAMERA_POSITION_X = 4.2
 const CAMERA_NEAR = 0.1
+const CAMERA_FAR = 20
 const COMPACT_GROUND_HEIGHT = -3
 const EXPANDED_GROUND_HEIGHT = -2
 const EXPANDED_LAYOUT_SCALE = 0.87
@@ -315,45 +319,61 @@ export function createCoordinateCamera() {
     target: [CAMERA_POSITION_X, 0, -1],
     verticalFieldOfView: CAMERA_FIELD_OF_VIEW,
     near: CAMERA_NEAR,
-    far: 20,
+    far: CAMERA_FAR,
   })
 }
 
 export function projectCoordinateWorldPoint(
-  viewWidth: number,
-  viewHeight: number,
-  point: Readonly<Vector3>,
+  width: number,
+  height: number,
+  point: Vector3,
+  matrix: Matrix4 = createCoordinateCamera().getViewProjection(width / height),
 ): Coordinate {
-  if (viewWidth <= 0 || viewHeight <= 0 || point[2] >= -CAMERA_NEAR) {
+  const projected = projectWorldPoint(matrix, { x: 0, y: 0, width, height }, point)
+  if (!projected || point[2] >= -CAMERA_NEAR) {
     throw new RangeError("world point must project inside the coordinate camera")
   }
-  const depth = -point[2]
-  const halfFieldHeight = Math.tan(CAMERA_FIELD_OF_VIEW / 2)
-  const aspect = viewWidth / viewHeight
-  return {
-    x: ((point[0] - CAMERA_POSITION_X) / (depth * halfFieldHeight * aspect) + 1) * viewWidth / 2,
-    y: (1 - point[1] / (depth * halfFieldHeight)) * viewHeight / 2,
-  }
+  return { x: projected.x, y: projected.y }
 }
 
-/** Inverts the coordinate camera projection at an explicit positive depth. */
-export function screenCoordinateToWorldAtDepth(
-  viewWidth: number,
-  viewHeight: number,
-  point: Readonly<Coordinate>,
-  depth: number,
-): Vector3 {
-  if (viewWidth <= 0 || viewHeight <= 0 || !Number.isFinite(depth)
-      || depth <= CAMERA_NEAR || depth >= 20) {
-    throw new RangeError("screen point depth must remain inside the coordinate camera")
+export function createCoordinateProjection(width: number, height: number) {
+  const viewport = { x: 0, y: 0, width, height }
+  const matrix = createCoordinateCamera().getViewProjection(width / height)
+
+  function rayAt(point: Readonly<Coordinate>) {
+    const ray = viewRay(matrix, viewport, point)
+    if (!ray) throw new RangeError("screen point must define a finite coordinate camera ray")
+    return ray
   }
-  const halfHeight = depth * Math.tan(CAMERA_FIELD_OF_VIEW / 2)
-  const halfWidth = halfHeight * viewWidth / viewHeight
-  return [
-    CAMERA_POSITION_X + (point.x / viewWidth * 2 - 1) * halfWidth,
-    (1 - point.y / viewHeight * 2) * halfHeight,
-    -depth,
-  ]
+
+  // The lab's camera looks along -Z. Its authored depths are world distances,
+  // independent of the normalized device depth returned by projectWorldPoint.
+  function atDepth(point: Readonly<Coordinate>, depth: number): Vector3 {
+    const { near, far } = rayAt(point)
+    const t = (-depth - near[2]) / (far[2] - near[2])
+    return [
+      near[0] + t * (far[0] - near[0]),
+      near[1] + t * (far[1] - near[1]),
+      -depth,
+    ]
+  }
+
+  function quadAtDepth(frame: Readonly<Rect>, depth: number) {
+    const [topLeft, topRight, bottomRight, bottomLeft] = pointsForRect(frame)
+    return [
+      atDepth(topLeft, depth),
+      atDepth(topRight, depth),
+      atDepth(bottomRight, depth),
+      atDepth(bottomLeft, depth),
+    ] as const
+  }
+
+  return {
+    project: (point: Vector3) => projectCoordinateWorldPoint(width, height, point, matrix),
+    rayAt,
+    atDepth,
+    quadAtDepth,
+  }
 }
 
 /**
@@ -370,30 +390,10 @@ export function screenFacingWorldQuad(
   if (viewWidth <= 0 || viewHeight <= 0 || frame.width <= 0 || frame.height <= 0) {
     throw new RangeError("screen-facing quad frame and view must have positive dimensions")
   }
-  if (!Number.isFinite(depth) || depth <= 0.1 || depth >= 20) {
+  if (!Number.isFinite(depth) || depth <= CAMERA_NEAR || depth >= CAMERA_FAR) {
     throw new RangeError("screen-facing quad depth must remain inside the coordinate camera")
   }
-  return [
-    screenCoordinateToWorldAtDepth(viewWidth, viewHeight, frame, depth),
-    screenCoordinateToWorldAtDepth(
-      viewWidth,
-      viewHeight,
-      { x: frame.x + frame.width, y: frame.y },
-      depth,
-    ),
-    screenCoordinateToWorldAtDepth(
-      viewWidth,
-      viewHeight,
-      { x: frame.x + frame.width, y: frame.y + frame.height },
-      depth,
-    ),
-    screenCoordinateToWorldAtDepth(
-      viewWidth,
-      viewHeight,
-      { x: frame.x, y: frame.y + frame.height },
-      depth,
-    ),
-  ]
+  return createCoordinateProjection(viewWidth, viewHeight).quadAtDepth(frame, depth)
 }
 
 export function pointsForRect(rect: Readonly<Rect>): QuadPoints {
@@ -410,8 +410,7 @@ export function createPlaneDefinitions(
   height: number,
   domain: CoordinatePlaneDomain,
 ): Record<PlaneName, PlaneDefinition> {
-  const aspect = width / Math.max(1, height)
-  const halfFieldHeight = Math.tan(CAMERA_FIELD_OF_VIEW / 2)
+  const projection = createCoordinateProjection(width, height)
   const fitScale = sourceFitScale(width, height)
   const horizontalTallSceneScale = 1 - progressBetween(height, 600, 1000) * 0.33
   const verticalTallSceneScale = horizontalTallSceneScale
@@ -454,8 +453,10 @@ export function createPlaneDefinitions(
       + (stageCenterFraction - centerFraction) * stageLayoutMix
     const sceneCenterFraction = SOURCE_GROUP_CENTER_FRACTION
       + (uncompressedCenterFraction - SOURCE_GROUP_CENTER_FRACTION) * sourceSlotScale(width)
-    const scaledCenterX = CAMERA_POSITION_X
-      + (sceneCenterFraction * 2 - 1) * sceneDepth * halfFieldHeight * aspect
+    const [scaledCenterX] = projection.atDepth(
+      { x: sceneCenterFraction * width, y: height / 2 },
+      sceneDepth,
+    )
     const sceneWorldWidth = worldWidth
       + (stageWorldWidth - worldWidth) * stageLayoutMix
     const sceneWorldHeight = worldHeight
@@ -490,9 +491,7 @@ export function createPlaneDefinitions(
   const definition = (name: PlaneName, index: number): PlaneDefinition => {
     const layout = PANEL_LAYOUT[index]
     const worldQuad = panelWorldQuad(layout)
-    const [topLeft, topRight, bottomRight, bottomLeft] = worldQuad.map(
-      (point) => projectCoordinateWorldPoint(width, height, point),
-    ) as QuadPoints
+    const [topLeft, topRight, bottomRight, bottomLeft] = worldQuad.map(projection.project)
     const projectedHeight = Math.max(
       Math.hypot(bottomLeft.x - topLeft.x, bottomLeft.y - topLeft.y),
       Math.hypot(bottomRight.x - topRight.x, bottomRight.y - topRight.y),
@@ -535,26 +534,15 @@ export function createFrontFacingPanelDefinition(
   if (viewWidth <= 0 || viewHeight <= 0 || frame.width <= 0 || frame.height <= 0) {
     throw new RangeError("front-facing panel frame and view must have positive dimensions")
   }
-  const aspect = viewWidth / viewHeight
-  const bottomFraction = (frame.y + frame.height) / viewHeight
+  const projection = createCoordinateProjection(viewWidth, viewHeight)
+  const { near, far } = projection.rayAt({ x: frame.x, y: frame.y + frame.height })
   const ground = sharedGroundHeight(definitions)
-  const groundProjection = (1 - bottomFraction * 2) * Math.tan(CAMERA_FIELD_OF_VIEW / 2)
+  const groundProjection = (far[1] - near[1]) / (near[2] - far[2])
   if (groundProjection >= -1e-4) {
     throw new RangeError("front-facing panel must reach the projected ground below the horizon")
   }
-  const depth = ground / groundProjection
-  const worldPoint = (x: number, y: number): Vector3 => [
-    CAMERA_POSITION_X
-      + (x / viewWidth * 2 - 1) * depth * Math.tan(CAMERA_FIELD_OF_VIEW / 2) * aspect,
-    (1 - y / viewHeight * 2) * depth * Math.tan(CAMERA_FIELD_OF_VIEW / 2),
-    -depth,
-  ]
-  const worldQuad: [Vector3, Vector3, Vector3, Vector3] = [
-    worldPoint(frame.x, frame.y),
-    worldPoint(frame.x + frame.width, frame.y),
-    worldPoint(frame.x + frame.width, frame.y + frame.height),
-    worldPoint(frame.x, frame.y + frame.height),
-  ]
+  const depth = (ground - near[1]) / groundProjection - near[2]
+  const worldQuad = projection.quadAtDepth(frame, depth)
   return {
     width: frame.width,
     height: frame.height,

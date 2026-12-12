@@ -1,3 +1,4 @@
+import { spatialPresenter, type RecordSpatialPart } from "./spatialFrame"
 import type { DrawCanvasContext } from "../../types/canvas"
 import {
   resolveRenderItemProjection,
@@ -13,6 +14,7 @@ interface Canvas2DRenderProps {
   readonly width: number
   readonly height: number
   readonly forceDraw?: boolean
+  readonly recordSpatial?: RecordSpatialPart
   readonly getProjectiveQuality?: (item: RenderItem) => {
     readonly mesh: ProjectiveMesh
     readonly rasterScale: number
@@ -26,10 +28,14 @@ export function executeCanvas2DRenderPlan({
   width,
   height,
   forceDraw,
+  recordSpatial,
   getProjectiveQuality,
 }: Canvas2DRenderProps) {
   for (const item of items) {
     const { child, shape } = item
+    const presentSpatial = recordSpatial && shape.isSpatial()
+      ? spatialPresenter(item, recordSpatial)
+      : undefined
     const projection = resolveRenderItemProjection(item)
     if (projection) {
       if (!getProjectiveQuality) {
@@ -47,6 +53,7 @@ export function executeCanvas2DRenderPlan({
         width,
         height,
         forceDraw,
+        presentSpatial,
       })
       continue
     }
@@ -63,6 +70,7 @@ export function executeCanvas2DRenderPlan({
         width,
         height,
         forchDraw: forceDraw,
+        presentSpatial,
       })
     } finally {
       context.restore()

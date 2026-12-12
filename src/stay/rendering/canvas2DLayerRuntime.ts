@@ -1,3 +1,4 @@
+import { SpatialFrame, type RecordSpatialPart } from "./spatialFrame"
 import type {
   DrawCanvasContext,
 } from "../../types/canvas"
@@ -31,6 +32,7 @@ function clearContext(
 export class Canvas2DLayerRuntime {
   readonly backend = "canvas2d"
   context!: DrawCanvasContext
+  spatial?: SpatialFrame
 
   constructor(
     readonly surface: CanvasLayerSurface,
@@ -41,6 +43,7 @@ export class Canvas2DLayerRuntime {
   ) {}
 
   resizeBackingStore(resize: LayerSurfaceResize) {
+    this.spatial = undefined
     resizeLayerSurface(this.surface, resize)
   }
 
@@ -48,7 +51,7 @@ export class Canvas2DLayerRuntime {
     return true
   }
 
-  destroy() {}
+  destroy() { this.spatial = undefined }
 
   resolveContext() {
     const context = this.resolveConfiguredContext(this.surface)
@@ -61,6 +64,7 @@ export class Canvas2DLayerRuntime {
 
   clear(context: DrawCanvasContext) {
     this.context = context
+    this.spatial = undefined
     clearContext(
       context,
       this.surface.width,
@@ -73,9 +77,10 @@ export class Canvas2DLayerRuntime {
     logicalWidth: number,
     logicalHeight: number,
     transform: ContentToViewFrame,
-    draw: (context: DrawCanvasContext) => void
+    draw: (context: DrawCanvasContext, record: RecordSpatialPart) => void
   ) {
     this.context = context
+    let pending: SpatialFrame | undefined
     const backingScaleX = this.surface.width / logicalWidth
     const backingScaleY = this.surface.height / logicalHeight
 
@@ -91,10 +96,14 @@ export class Canvas2DLayerRuntime {
         backingScaleX * transform.offsetX,
         backingScaleY * transform.offsetY
       )
-      draw(context)
+      draw(context, (part) => {
+        pending ??= new SpatialFrame(transform, logicalWidth, logicalHeight)
+        pending.parts.push(part)
+      })
     } finally {
       context.restore()
     }
+    this.spatial = pending
   }
 }
 

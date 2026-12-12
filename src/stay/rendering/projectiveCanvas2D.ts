@@ -1,3 +1,4 @@
+import type { ShapeDrawProps } from "../../types/shapes"
 import type { InstantShape } from "../../shapes/instantShape"
 import type { DrawCanvasContext } from "../../types/canvas"
 import type { PointType } from "../../types/geometry"
@@ -23,6 +24,7 @@ interface ProjectiveDrawProps {
   readonly width: number
   readonly height: number
   readonly forceDraw?: boolean
+  readonly presentSpatial?: ShapeDrawProps["presentSpatial"]
 }
 
 function rasterizeShape({
@@ -34,6 +36,7 @@ function rasterizeShape({
   width,
   height,
   forceDraw,
+  presentSpatial,
 }: ProjectiveDrawProps) {
   const spec = resolveProjectiveRasterSpec(projection.mapping, rasterScale)
   return rasterizeProjectiveShape({
@@ -45,6 +48,7 @@ function rasterizeShape({
     width,
     height,
     forceDraw,
+    presentSpatial,
   })
 }
 

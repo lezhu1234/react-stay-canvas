@@ -182,8 +182,9 @@ export class Renderer {
       })
     }
 
-    this.root.withLayerFrame(layerIndex, frame.contentToView, (context) => {
+    this.root.withLayerFrame(layerIndex, frame.contentToView, (context, recordSpatial) => {
       executeCanvas2DRenderPlan({
+        recordSpatial,
         context,
         items,
         getNow: () => now,

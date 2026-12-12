@@ -152,6 +152,14 @@ Every constructor also accepts common `ShapeProps`. The animated built-ins `Rect
 | `durationMs` | `number` | Interpolation time arriving at the current frame |
 | `delayMs` | `number` | Time to hold the previous frame before interpolation |
 
+### SpatialBox and custom spatial drawing
+
+`new SpatialBox({ x, y, width, height })` fits an orthographic projection of a solid box into a layout rectangle. The box is centered at the world origin. Depth defaults to the initial width. The camera angles `yaw` and `pitch` default to 0.42 and 0.32 radians. Set color and opacity through `fillConfig`. Empty or fully transparent boxes do not paint. Boxes draw filled faces only. Separately composited boxes have independent projections and no shared depth buffer.
+
+Provide two `SpatialBox` endpoints under the same Child ID and part name for automatic interpolation. Override `shade` for face colors and `intersect` for ray hits. Both callbacks can reuse the defaults `shadeSpatialBoxFace` and `intersectSpatialBox`. Register a sampling module with `ShapeTransitionRegistry` to control the entire transition.
+
+Custom Shapes use the same public hooks as the built-in box. Return `true` from `isSpatial()` and call `props.presentSpatial?.({ viewProjection, viewport, intersect })` while painting. The viewport is a Shape-local rectangle. Capture only the drawn geometry in the intersection callback. Return the nearest world point on the `{ near, far }` segment or `undefined`. Only a successful layer pass replaces the previous records. Offscreen output only draws.
+
 ## ShapeDrawProps
 
 | Field | Type | Meaning |

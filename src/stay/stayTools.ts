@@ -406,8 +406,10 @@ export function stayTools<Origin>(this: Stay<any, any, Origin>): StayTools<Origi
         )
       }
     },
+    pickSpatial: (point: ViewPoint, view?: number) => this.root.pickSpatial(point, view),
     getContainPointChildren: <T extends InstantShape = InstantShape>({
       point,
+      view,
       selector,
       sortBy,
       returnFirst = false,
@@ -425,8 +427,13 @@ export function stayTools<Origin>(this: Stay<any, any, Origin>): StayTools<Origi
         sortBy
       )
 
+      const spatial = this.root.pickSpatial(() => {
+        const coordinates = this.coordinatesForView(view ?? 0)
+        const frame = coordinates.getFrame(this.root.getSurfaceMetrics(view))
+        return coordinates.contentToView(point, frame)
+      }, view)
       let hitChildren: StayInstantChild[] = selectorChildren.filter((c: StayInstantChild) =>
-        stayInstantChildPointHits.contains(c, point)
+        c.id === spatial?.childId || stayInstantChildPointHits.contains(c, point, view)
       )
 
       if (!withRoot) {

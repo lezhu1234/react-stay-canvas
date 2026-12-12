@@ -19,18 +19,21 @@ export interface PointerTargetPicker<TChild> {
 
 export function createPointTargetPicker<TChild extends ChildIdentity>(
   rootChild: TChild,
-  pointHits: ChildPointHitRuntime<TChild>
+  pointHits: ChildPointHitRuntime<TChild>,
+  spatialTarget?: (coordinates: PointerCoordinates) => string | undefined
 ): PointerTargetPicker<TChild> {
   return {
-    hits: (candidates, coordinates, coordinateFrame) =>
-      candidates.filter((child) => {
+    hits: (candidates, coordinates, coordinateFrame) => {
+      const spatial = spatialTarget?.(coordinates)
+      return candidates.filter((child) => {
         if (child === rootChild) {
           const { x, y } = coordinates.view
           const { width, height } = coordinateFrame.viewBounds
           return x >= 0 && y >= 0 && x <= width && y <= height
         }
-        return pointHits.contains(child, coordinates.content, coordinates.viewIndex)
-      }),
+        return child.id === spatial || pointHits.contains(child, coordinates.content, coordinates.viewIndex)
+      })
+    },
   }
 }
 
@@ -38,5 +41,6 @@ export function createCanvas2DPointerTargetPicker(
   rootChild: StayInstantChild,
   pointHits: ChildPointHitRuntime<StayInstantChild> = stayInstantChildPointHits
 ): PointerTargetPicker<StayInstantChild> {
-  return createPointTargetPicker(rootChild, pointHits)
+  return createPointTargetPicker(rootChild, pointHits, ({ view, viewIndex }) =>
+    rootChild.canvas.pickSpatial(view, viewIndex)?.childId)
 }

@@ -21,6 +21,7 @@ export interface ResolveProjectiveRenderProjection {
 export interface RenderItem {
   readonly child: StayInstantChild
   readonly shape: InstantShape
+  readonly shapeName: string
   readonly ordinal: number
   readonly projection?: ProjectiveRenderProjection
 }
@@ -54,22 +55,20 @@ export function createLayerRenderPlan(
   const updatedChildren: UpdatedChildShapes[] = []
 
   for (const child of children) {
-    const shapes = child.getShapes(layerIndex)
-
-    if (shapes.length > 0) {
-      updatedChildren.push({ child, shapes })
-    }
-
-    for (const shape of shapes) {
+    const shapes: InstantShape[] = []
+    child.forEachLayerShape(layerIndex, (shape, shapeName) => {
+      shapes.push(shape)
       collectedItems.push({
         child,
         shape,
+        shapeName,
         ordinal: collectedItems.length,
         // Resolver-owned projections are explicit internal overrides. Normal
         // Child placement stays live and is resolved only when the item draws.
         projection: resolveProjection?.(child, shape),
       })
-    }
+    })
+    if (shapes.length > 0) updatedChildren.push({ child, shapes })
   }
 
   const visibleItems = visibleContentArea

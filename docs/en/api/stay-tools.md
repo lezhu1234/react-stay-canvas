@@ -28,6 +28,10 @@
 | `sortBy` | — | Hit-result ordering |
 | `withRoot` | `true` | Whether root may be returned |
 
+`tools.pickSpatial(point, view = 0)` takes a logical view point and returns `{ childId, shapeName, layer, view, world }` for the topmost presented spatial surface, or `undefined`. The world point belongs to that surface. Composited surfaces use paint order. Each surface resolves its nearest intersection. Offscreen captures leave the displayed frame intact.
+
+`getContainPointChildren` accepts an optional `view`. It resolves the content point into the current view and tests spatial parts with the transforms used when painting. Omitting the view queries spatial parts in the primary view and preserves cross-view 2D queries. Ordinary 2D shapes use their current geometry. Pointer events use the source view automatically.
+
 ## Timeline scene transactions
 
 `tools.scene` replaces the Canvas2D timeline Children of one Canvas as one scene revision. Static Children and native WebGL2 Children remain in the shared Child store. Preparation copies and validates every supplied Shape without changing the visible scene. `commit` accepts the prepared scene at the next render frame, then changes the Child set and `tools.scene.revision` together. Matching Children and slices blend from the Shape actually visible at acceptance; new Shapes enter from a transparent zero state and removed Shapes exit to the same transparent zero state. The handoff lasts `durationMs` of render time while the new scene keeps its original playback timeline and can still be sampled with `tools.progress({ timeMs })`.
@@ -255,6 +259,25 @@ Without any configured lights, Lambert renders dark. Standard can still show ref
 The package root also exports `ClientPoint`, `ViewPoint`, `ContentPoint`, `ViewVector`, `ContentVector`, `ViewRect`, and `ContentRect`. These are zero-runtime-cost weak branded types: plain coordinate and rectangle values remain compatible with existing APIs, while values returned with a known space cannot be passed to a different space by mistake. Points and vectors are also distinct because point conversion includes translation and vector conversion does not.
 
 `tools.coordinates` reads the latest viewport when it is called. By contrast, event `e.point` is the Content point captured for that input sample; it stays stable even when an earlier Listener changes the viewport during the same dispatch.
+
+### Project world points and construct picking rays
+
+Both `react-stay-canvas` and `react-stay-canvas/worker` export `projectWorldPoint` and `viewRay`. Pass the same camera view-projection matrix and `ViewRect` in logical View units to both functions. The rectangle starts at its top-left corner `(x, y)`, with positive axes pointing right and down. Get a fresh matrix when the camera pose, projection settings, or rendering aspect ratio changes.
+
+```ts
+import { PerspectiveCamera, projectWorldPoint, viewRay } from "react-stay-canvas"
+
+const camera = new PerspectiveCamera({ position: [0, 0, 3], target: [0, 0, 0] })
+const viewport = { x: 40, y: 20, width: 800, height: 400 }
+const matrix = camera.getViewProjection(viewport.width / viewport.height)
+const pixel = projectWorldPoint(matrix, viewport, [0, 0, 0])
+const ray = pixel && viewRay(matrix, viewport, pixel)
+```
+
+- `projectWorldPoint(matrix, viewport, worldPoint)` takes a world-space `Vector3` and returns `{ x, y, depth }`. The world origin in this example projects to `(440, 220)` in View units. `depth` is WebGL normalized device z, with `-1` at the near plane and `1` at the far plane. Finite results can fall outside the viewport or the clipping depth range.
+- `viewRay(matrix, viewport, viewPoint)` returns `{ near, far }`. Each `Vector3` is a world-space intersection with the corresponding clipping plane. For browser pointer input, use `tools.coordinates.clientToView(point)` to obtain a `ViewPoint`. The function constructs the ray without testing it against native `StayWebGLChild` objects or `Mesh` geometry.
+
+The rectangle must have finite coordinates and positive finite dimensions. The matrix must contain 16 column-major entries. Both functions return `undefined` if these requirements fail, the homogeneous component `w` is nonpositive, or the result is non-finite. `viewRay` also returns `undefined` for a singular matrix.
 
 ### Non-destructive Child placement
 

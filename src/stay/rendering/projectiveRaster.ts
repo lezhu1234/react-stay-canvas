@@ -1,3 +1,4 @@
+import type { ShapeDrawProps } from "../../types/shapes"
 import type { InstantShape } from "../../shapes/instantShape"
 import type { DrawCanvasContext } from "../../types/canvas"
 import type { FiniteProjectiveMapping } from "../transforms/projective2D"
@@ -17,6 +18,7 @@ interface ProjectiveRasterProps {
   readonly width: number
   readonly height: number
   readonly forceDraw?: boolean
+  readonly presentSpatial?: ShapeDrawProps["presentSpatial"]
 }
 
 export function positiveInteger(value: number, name: string) {
@@ -96,6 +98,7 @@ export function rasterizeProjectiveShape({
   width,
   height,
   forceDraw,
+  presentSpatial,
 }: ProjectiveRasterProps) {
   assertProjectiveShapeCanRasterize(shape)
   const surface = createRasterSurface(targetCanvas, spec.width, spec.height)
@@ -117,6 +120,7 @@ export function rasterizeProjectiveShape({
       width,
       height,
       forchDraw: forceDraw,
+      presentSpatial,
     })
   } finally {
     surface.context.restore()

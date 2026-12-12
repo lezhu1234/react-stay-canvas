@@ -1,3 +1,5 @@
+import type { Matrix4, Vector3 } from "../stay/webgl2/math3D"
+import type { ViewRect } from "./coordinates"
 import type { StayShapeTransitionConfig } from "./animation"
 import type { DrawCanvasContext } from "./canvas"
 import type { Dict, NumericString, valueof } from "./common"
@@ -14,7 +16,24 @@ export type ShapeConfig = {
   opacity?: number
 }
 
+/** A projection in Shape-local coordinates. The intersection must use the drawn geometry. */
+export interface SpatialSurface {
+  readonly viewProjection: Matrix4
+  readonly viewport: ViewRect
+  readonly intersect: (ray: { readonly near: Vector3; readonly far: Vector3 }) => Vector3 | undefined
+}
+
+export interface SpatialHit {
+  readonly childId: string
+  readonly shapeName: string
+  readonly view: number
+  readonly layer: number
+  readonly world: Vector3
+}
+
 export interface ShapeDrawProps {
+  /** Only available when painting a spatial Shape to a live layer. */
+  readonly presentSpatial?: (surface: SpatialSurface) => void
   context: DrawCanvasContext
   now: number
   width: number

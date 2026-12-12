@@ -152,6 +152,14 @@ interface CanvasGlobalProps {
 | `durationMs` | `number` | 到达当前关键帧的插值时长 |
 | `delayMs` | `number` | 插值前保持上一帧的时长 |
 
+### SpatialBox 与自定义三维绘制
+
+`new SpatialBox({ x, y, width, height })` 将实心长方体正交投影到给定的布局矩形。盒心是世界原点。`depth` 默认为初始宽度，`yaw` 和 `pitch` 用弧度，默认分别为 0.42 和 0.32。使用 `fillConfig` 设置颜色和透明度。零尺寸或完全透明时不绘制。盒子只绘制填充面，独立合成的盒子没有共用深度缓冲。
+
+给同一个 Child 的同名部件提供两个 `SpatialBox` 端点即可沿用时间线插值。可传 `shade` 改写面颜色、传 `intersect` 接管射线求交，或在回调中调用 `shadeSpatialBoxFace` 和 `intersectSpatialBox`。需要完全控制过渡时，使用 `ShapeTransitionRegistry` 注册采样模块。
+
+包外 Shape 与内置盒子共用公开协议。覆盖 `isSpatial()` 返回 `true`，在绘制中调用 `props.presentSpatial?.({ viewProjection, viewport, intersect })`。`viewport` 是 Shape 局部矩形。回调只保留本次画出的几何，用 `{ near, far }` 线段求最近的世界交点，未命中返回 `undefined`。画布在成功绘制后接纳记录，离屏输出只需画图。
+
 ## ShapeDrawProps
 
 | 字段 | 类型 | 说明 |

@@ -118,6 +118,11 @@ export class StayInstantChild<T extends InstantShape = InstantShape> {
     return mapVector(this.#placement.inverse, vector)
   }
 
+  /** @internal Placements are replaced wholesale, so this inverse stays valid for a drawn frame. */
+  getDrawPlacement(): ChildPlacementRuntime {
+    return this.#placement
+  }
+
   getShapeBound(shape: T): Rect {
     return placementShapeBound(this.#placement, shape.getBound())
   }
@@ -238,7 +243,7 @@ export class StayInstantChild<T extends InstantShape = InstantShape> {
     if (!localPoint) return false
     for (const shape of this.shapeMap.values()) {
       if ((view === undefined || this.canvas.getLayerView(shape.layer) === view) &&
-          shape.contains(localPoint)) return true
+          !shape.isSpatial() && shape.contains(localPoint)) return true
     }
     return false
   }
@@ -300,13 +305,16 @@ export class StayInstantChild<T extends InstantShape = InstantShape> {
     return () => {}
   }
 
+  /** @internal Keep part names alongside the original draw order. */
+  forEachLayerShape(layer: number, visit: (shape: T, name: string) => void) {
+    this.shapeMap.forEach((shape, name) => {
+      if (shape.layer === layer) visit(shape, name)
+    })
+  }
+
   getShapes(layer: number): T[] {
     const shapes: T[] = []
-    this.shapeMap.forEach((shape) => {
-      if (shape.layer === layer) {
-        shapes.push(shape)
-      }
-    })
+    this.forEachLayerShape(layer, (shape) => shapes.push(shape))
     return shapes
   }
 
@@ -369,6 +377,12 @@ export class StayInstantChild<T extends InstantShape = InstantShape> {
     return Array.isArray(shape) ? shape : [shape]
   }
 
+  /** @internal Prepared timelines with the same ID do not own live parts. */
+  protected discardRemovedParts(previous: ReadonlyMap<string, unknown>, next: ReadonlyMap<string, unknown>) {
+    if (!previous.size) return
+    this.canvas.discardSpatial((id, name) => id === this.id && previous.has(name) && !next.has(name))
+  }
+
   private replaceShapeMap({ nextShapeMap, previousLayers }: ShapeReplacement<T>) {
     const retainedShapes = new Set(nextShapeMap.values())
     this.shapeMap.forEach((shape) => {
@@ -376,6 +390,7 @@ export class StayInstantChild<T extends InstantShape = InstantShape> {
         shape.parent = undefined
       }
     })
+    this.discardRemovedParts(this.shapeMap, nextShapeMap)
     this.shapeMap = nextShapeMap
     previousLayers.forEach((layer) => this.updatedLayers.add(layer))
   }

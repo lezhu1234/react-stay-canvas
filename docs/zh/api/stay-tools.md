@@ -28,6 +28,10 @@
 | `sortBy` | — | 命中结果排序 |
 | `withRoot` | `true` | 是否允许返回 root Child |
 
+`tools.pickSpatial(point, view = 0)` 接受逻辑视图坐标，返回最后一次成功绘制的最上方空间表面的 `{ childId, shapeName, layer, view, world }`。没有命中时返回 `undefined`。`world` 使用该表面的世界坐标。跨表面按画布合成顺序判断，每个表面自行求最近交点。离屏输出不替换屏幕记录。
+
+`getContainPointChildren` 接受可选的 `view`，用当前视口将内容点还原为视图点，再按绘制时的变换查询三维部件。省略时查询主视图的三维部件，二维维持原来的跨视图查询。二维形状仍用当前几何。普通指针事件自动使用来源视图。
+
 ## 关键帧场景事务
 
 `tools.scene` 一次替换同一 Canvas 中的二维关键帧 Child，静态 Child 和原生 WebGL2 Child 仍留在唯一的 Child 存储中。准备阶段复制并校验全部 Shape，不修改当前画面。`commit` 在下一绘制帧接受准备结果，同时发布新的 Child 集合和 `tools.scene.revision`。同 ID、同 slice 的 Child 从接受时实际可见的 Shape 续接；新增 Shape 从透明零状态进入，移除的 Shape 则退出到零状态。过渡持续 `durationMs` 的绘制时间，新场景仍保持原来的回放时间线，可继续用 `tools.progress({ timeMs })` 采样。
@@ -255,6 +259,25 @@ renderer 会先画所有 opaque Mesh。Glass 与 TransparentImage Mesh 共用一
 包入口同时导出 `ClientPoint`、`ViewPoint`、`ContentPoint`、`ViewVector`、`ContentVector`、`ViewRect` 和 `ContentRect`。它们是零运行时成本的弱品牌类型：普通坐标和矩形值仍兼容现有 API，而由库返回、已经带空间语义的值不能误传给另一空间。点和向量也保持不同类型，因为点转换包含平移，向量转换不包含平移。
 
 `tools.coordinates` 使用调用时的最新 viewport。事件中的 `e.point` 则是该次输入采样时固定下来的 Content 点；即使较早的 Listener 在同轮事件中改变 viewport，后续 Listener 看到的 `e.point` 也不会改变。
+
+### 世界点投影与拾取射线
+
+`react-stay-canvas` 和 `react-stay-canvas/worker` 都导出 `projectWorldPoint` 与 `viewRay`。两者共用相机的视图投影矩阵和以 View 为单位的 `ViewRect`。矩形的 `x`、`y` 指定左上角，向右和向下为正。相机姿态、投影参数或渲染宽高比变化后，重新获取矩阵。
+
+```ts
+import { PerspectiveCamera, projectWorldPoint, viewRay } from "react-stay-canvas"
+
+const camera = new PerspectiveCamera({ position: [0, 0, 3], target: [0, 0, 0] })
+const viewport = { x: 40, y: 20, width: 800, height: 400 }
+const matrix = camera.getViewProjection(viewport.width / viewport.height)
+const pixel = projectWorldPoint(matrix, viewport, [0, 0, 0])
+const ray = pixel && viewRay(matrix, viewport, pixel)
+```
+
+- `projectWorldPoint(matrix, viewport, worldPoint)` 接收世界坐标 `Vector3`，返回 `{ x, y, depth }`。示例中的世界原点投影到 View 点 `(440, 220)`。`depth` 是 WebGL 归一化设备坐标的 z 分量，近、远裁剪面分别对应 `-1` 和 `1`。超出视口或裁剪深度范围的有限坐标仍会返回。
+- `viewRay(matrix, viewport, viewPoint)` 返回 `{ near, far }`。两个 `Vector3` 分别是射线与近、远裁剪面的世界空间交点。对于浏览器指针，可先用 `tools.coordinates.clientToView(point)` 得到 `ViewPoint`。函数只计算射线，不检测原生 `StayWebGLChild` 或 `Mesh` 的命中。
+
+矩形的坐标和尺寸必须有限，宽高必须为正。矩阵需包含 16 个按列排列的值。输入不满足这些条件、齐次分量 `w` 非正或结果非有限时，两者均返回 `undefined`。矩阵不可逆时，`viewRay` 也返回 `undefined`。
 
 ### 非破坏性 Child placement
 

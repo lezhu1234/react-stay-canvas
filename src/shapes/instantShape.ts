@@ -332,6 +332,9 @@ export abstract class InstantShape {
 
   abstract getBound(): Rect
 
+  /** Opt into picking the last presented surface instead of the current bounds. */
+  isSpatial(): boolean { return false }
+
   /** Viewport paint can opt out while retaining empty content bounds. */
   shouldCullByBounds(): boolean { return true }
 

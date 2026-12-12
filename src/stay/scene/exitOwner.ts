@@ -63,7 +63,7 @@ function exitFitEndpoint(endpoint: AnimatedShape): AnimatedShape {
   return new Constructor({
     ...endpoint.copyProps(),
     components: endpoint.components,
-    mode: "scene-exit-fit",
+    mode: exitFitTransition.id,
     registry: exitFitRegistry,
   })
 }

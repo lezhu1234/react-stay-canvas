@@ -36,14 +36,11 @@ const SHORT_SURFACE_REFERENCE_WIDTH = 880
 const SOURCE_FIT_REFERENCE_HEIGHT = 560
 const SOURCE_FIT_REFERENCE_WIDTH = 1200
 const BEVEL_FACE_CORNER_RATIO = 0.28
-const SOURCE_GROUP_CENTER_FRACTION = 0.3
 const STAGE_FLOOR_DROP = 0.65
-const STAGE_PANEL_WORLD_WIDTH = 4.15
-const STAGE_PANEL_WORLD_HEIGHT = 4.15
 const PANEL_LAYOUT = [
-  { centerFraction: 0.185, stageCenterFraction: 0.1308, stageScale: 1, compactDepth: 7.5, depth: 7.25, stageDepth: 6.99, worldWidth: 4.4, stageWorldWidth: STAGE_PANEL_WORLD_WIDTH, worldHeight: 6.2, stageWorldHeight: STAGE_PANEL_WORLD_HEIGHT, yaw: 0.18, stageYaw: 0.58, verticalOffset: 0 },
-  { centerFraction: 0.43, stageCenterFraction: 0.3733, stageScale: 1, compactDepth: 9, depth: 9.2, stageDepth: 7.82, worldWidth: 4.4, stageWorldWidth: STAGE_PANEL_WORLD_WIDTH, worldHeight: 6.2, stageWorldHeight: STAGE_PANEL_WORLD_HEIGHT, yaw: 0.28, stageYaw: 0.7, verticalOffset: 0 },
-  { centerFraction: 0.614, stageCenterFraction: 0.5593, stageScale: 1, compactDepth: 10.7, depth: 11.3, stageDepth: 8.59, worldWidth: 4.4, stageWorldWidth: STAGE_PANEL_WORLD_WIDTH, worldHeight: 6.2, stageWorldHeight: STAGE_PANEL_WORLD_HEIGHT, yaw: 0.38, stageYaw: 0.46, verticalOffset: 0 },
+  { left: 0, right: 0.4, align: 1, compactDepth: 7.5, depth: 7.25, stageDepth: 6.99, yaw: 0.18, stageYaw: 0.58 },
+  { left: 0.428, right: 0.718, align: 0.5, compactDepth: 9, depth: 9.2, stageDepth: 7.82, yaw: 0.28, stageYaw: 0.7 },
+  { left: 0.746, right: 1, align: 0, compactDepth: 10.7, depth: 11.3, stageDepth: 8.59, yaw: 0.38, stageYaw: 0.46 },
 ] as const
 
 const PLANE_TITLE_X_FRACTION: Readonly<Record<PlaneName, number>> = {
@@ -287,17 +284,6 @@ function sourceStageExpansion(width: number, height: number) {
   )
 }
 
-function sourceSlotScale(width: number) {
-  // The root View layout keeps the front-facing Output inside every supported
-  // viewport. Compress the presentation world around its own center so the
-  // three source planes remain a complete sequence beside that endpoint.
-  if (width <= 600) return 1
-  if (width <= 800) return 1 - progressBetween(width, 600, 800) * 0.34
-  if (width <= 1040) return 0.66 + progressBetween(width, 800, 1040) * 0.12
-  if (width <= 1280) return 0.78 + progressBetween(width, 1040, 1280) * 0.04
-  return 0.82 + progressBetween(width, 1280, 1440) * 0.02
-}
-
 export const planePalette = {
   client: {
     fill: rgba(255, 252, 250, 0.12),
@@ -405,92 +391,88 @@ export function pointsForRect(rect: Readonly<Rect>): QuadPoints {
   ]
 }
 
+export function coordinateHeadingLayout(width: number, height: number) {
+  if (height <= 740) return { compact: true, x: 18, y: 18, size: Math.min(26, width / 34) }
+  if (width < 1390 || height <= 840) return { compact: false, x: 32, y: 24, size: 32 }
+  return { compact: false, x: 56, y: 68, size: 48 }
+}
+
+function sourcePanelSlots(
+  width: number,
+  height: number,
+  outputX: number,
+  projection: ReturnType<typeof createCoordinateProjection>,
+) {
+  // Keep the source group together on wide, shallow surfaces. During a resize
+  // the fixed-width Output can temporarily occupy most of the root View.
+  const available = Math.max(width * 0.5, outputX)
+  const span = Math.min(available * 0.9, height * 1.25)
+  const start = (available - span) / 2
+  const stage = progressBetween(width, 1280, 1440)
+  const depthMix = progressBetween(width, 600, 1012)
+  const slope = (fraction: number) =>
+    projection.atDepth({ x: start + span * fraction, y: height / 2 }, 1)[0] - CAMERA_POSITION_X
+
+  return PANEL_LAYOUT.map((panel) => {
+    const compact = panel.compactDepth + (panel.depth - panel.compactDepth) * depthMix
+    const depth = compact + (panel.stageDepth - compact) * stage
+    const yaw = panel.yaw + (panel.stageYaw - panel.yaw) * stage
+    const dx = Math.cos(yaw)
+    const dz = Math.sin(yaw)
+    const left = slope(panel.left)
+    const right = slope(panel.right)
+    // The two vertical edges are at depth ± halfWidth * dz. Intersect both
+    // slot rays with those depths to fit the tilted pane, including its near edge.
+    const maxWidth = (right - left) * depth / (dx - (left + right) * dz / 2)
+    return { left, right, align: panel.align, depth, dx, dz, maxWidth }
+  })
+}
+
 export function createPlaneDefinitions(
   width: number,
   height: number,
   domain: CoordinatePlaneDomain,
 ): Record<PlaneName, PlaneDefinition> {
   const projection = createCoordinateProjection(width, height)
-  const fitScale = sourceFitScale(width, height)
-  const horizontalTallSceneScale = 1 - progressBetween(height, 600, 1000) * 0.33
-  const verticalTallSceneScale = horizontalTallSceneScale
-    + progressBetween(height, 840, 1000) * 0.15
-  const responsiveSceneLift = 0.9 + progressBetween(height, 840, 1000) * 0.15
-  const verticalSceneScale = fitScale * verticalTallSceneScale
-  const horizontalSceneScale = fitScale * horizontalTallSceneScale * sourceSlotScale(width)
-  const panelStageScale = Math.min(1.08, 1 + Math.max(0, height - 80) / 800)
+  const layout = createCoordinateSceneLayout(width, height)
+  const slots = sourcePanelSlots(width, height, layout.output.x, projection)
+  const halfWidth = Math.min(...slots.map((slot) => slot.maxWidth)) / 2
+  const nearDepth = Math.min(...slots.map((slot) => slot.depth - slot.dz * halfWidth))
   const stageExpansion = sourceStageExpansion(width, height)
-  const groundSceneScale = verticalTallSceneScale + stageExpansion * 0.09
-  const layoutScale = 1 + (EXPANDED_LAYOUT_SCALE - 1) * stageExpansion
+  const tallMix = progressBetween(height, 840, 1000)
+  const verticalScale = 1 - progressBetween(height, 600, 1000) * 0.33 + tallMix * 0.15
   const groundHeight = (
     COMPACT_GROUND_HEIGHT
     + (EXPANDED_GROUND_HEIGHT - COMPACT_GROUND_HEIGHT) * stageExpansion
-  ) * groundSceneScale
+  ) * (verticalScale + stageExpansion * 0.09) + 0.9 + tallMix * 0.15 - STAGE_FLOOR_DROP * stageExpansion
+  const panelScale = Math.min(1.08, 1 + Math.max(0, height - 80) / 800)
+  const layoutScale = 1 + (EXPANDED_LAYOUT_SCALE - 1) * stageExpansion
+  const panelHeight = (
+    (6.2 - 2.05 * progressBetween(width, 1280, 1440)) * panelScale * layoutScale
+    - COMPACT_PANEL_HEIGHT_TRIM * (1 - stageExpansion)
+  ) * sourceFitScale(width, height) * verticalScale
+  const worldY = (y: number) => projection.atDepth({ x: width / 2, y }, nearDepth)[1]
+  const bottom = layout.console.height > 110
+    ? Math.max(groundHeight, worldY(layout.console.y - 20))
+    : groundHeight
+  const heading = coordinateHeadingLayout(width, height)
+  const headingBottom = heading.y + heading.size * (heading.compact ? 1 : 2)
+  const top = Math.min(bottom + panelHeight, worldY(Math.min(headingBottom + 24, height * 0.3)))
 
-  const panelWorldQuad = ({
-    centerFraction,
-    stageCenterFraction,
-    stageScale,
-    compactDepth,
-    depth,
-    stageDepth,
-    worldWidth,
-    stageWorldWidth,
-    worldHeight,
-    stageWorldHeight,
-    yaw,
-    stageYaw,
-    verticalOffset,
-  }: typeof PANEL_LAYOUT[number]): [Vector3, Vector3, Vector3, Vector3] => {
-    const stageLayoutMix = progressBetween(width, 1280, 1440)
-    const availableDepthMix = progressBetween(width, 600, 1012)
-    const responsiveDepth = compactDepth + (depth - compactDepth) * availableDepthMix
-    const sceneDepth = responsiveDepth + (stageDepth - responsiveDepth) * stageLayoutMix
-    const sceneYaw = yaw + (stageYaw - yaw) * stageLayoutMix
-    const scenePanelScale = 1 + (stageScale - 1) * stageLayoutMix
-    const horizontal: Vector3 = [Math.cos(sceneYaw), 0, -Math.sin(sceneYaw)]
-    const uncompressedCenterFraction = centerFraction
-      + (stageCenterFraction - centerFraction) * stageLayoutMix
-    const sceneCenterFraction = SOURCE_GROUP_CENTER_FRACTION
-      + (uncompressedCenterFraction - SOURCE_GROUP_CENTER_FRACTION) * sourceSlotScale(width)
-    const [scaledCenterX] = projection.atDepth(
-      { x: sceneCenterFraction * width, y: height / 2 },
-      sceneDepth,
-    )
-    const sceneWorldWidth = worldWidth
-      + (stageWorldWidth - worldWidth) * stageLayoutMix
-    const sceneWorldHeight = worldHeight
-      + (stageWorldHeight - worldHeight) * stageLayoutMix
-    const halfWidth = sceneWorldWidth * scenePanelScale * panelStageScale * layoutScale * horizontalSceneScale / 2
-    const scaledHeight = (
-      sceneWorldHeight * scenePanelScale * panelStageScale * layoutScale
-      - COMPACT_PANEL_HEIGHT_TRIM * (1 - stageExpansion)
-    ) * verticalSceneScale
-    const bottomHeight = groundHeight
-      + verticalOffset * (1 - stageExpansion)
-      + responsiveSceneLift
-      - STAGE_FLOOR_DROP * stageExpansion
-    const leftBottom: Vector3 = [
-      scaledCenterX - horizontal[0] * halfWidth,
-      bottomHeight,
-      -sceneDepth - horizontal[2] * halfWidth,
-    ]
-    const rightBottom: Vector3 = [
-      scaledCenterX + horizontal[0] * halfWidth,
-      bottomHeight,
-      -sceneDepth + horizontal[2] * halfWidth,
-    ]
-    return [
-      [leftBottom[0], bottomHeight + scaledHeight, leftBottom[2]],
-      [rightBottom[0], bottomHeight + scaledHeight, rightBottom[2]],
-      rightBottom,
-      leftBottom,
-    ]
+  const panelWorldQuad = (slot: typeof slots[number]): PlaneDefinition["worldQuad"] => {
+    const { depth, dx, dz } = slot
+    // Align the outer panes toward View so spare room stays at the margins.
+    const start = CAMERA_POSITION_X + slot.left * (depth - halfWidth * dz)
+    const end = CAMERA_POSITION_X + slot.right * (depth + halfWidth * dz)
+    const left = start + (end - start - 2 * halfWidth * dx) * slot.align
+    const right = left + 2 * halfWidth * dx
+    const near = -depth + halfWidth * dz
+    const far = -depth - halfWidth * dz
+    return [[left, top, near], [right, top, far], [right, bottom, far], [left, bottom, near]]
   }
 
   const definition = (name: PlaneName, index: number): PlaneDefinition => {
-    const layout = PANEL_LAYOUT[index]
-    const worldQuad = panelWorldQuad(layout)
+    const worldQuad = panelWorldQuad(slots[index])
     const [topLeft, topRight, bottomRight, bottomLeft] = worldQuad.map(projection.project)
     const projectedHeight = Math.max(
       Math.hypot(bottomLeft.x - topLeft.x, bottomLeft.y - topLeft.y),
@@ -499,7 +481,9 @@ export function createPlaneDefinitions(
     return {
       width: domain.width,
       height: domain.height,
-      labelX: topLeft.x + (topRight.x - topLeft.x) * PLANE_TITLE_X_FRACTION[name],
+      labelX: topLeft.x + (topRight.x - topLeft.x) * (
+        topRight.x - topLeft.x < 165 ? 0.5 : PLANE_TITLE_X_FRACTION[name]
+      ),
       labelY: Math.min(topLeft.y, topRight.y)
         + Math.max(28, projectedHeight * 0.157)
         + PLANE_TITLE_Y_OFFSET[name],

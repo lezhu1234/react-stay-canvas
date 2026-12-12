@@ -498,6 +498,56 @@ describe("Example Canvas workspace", () => {
       .toBeLessThanOrEqual(canvasHeight + Number.EPSILON)
   })
 
+  it.each([
+    [1672, 941], [1440, 1000], [1440, 900], [1280, 720], [1024, 768], [800, 600],
+  ])("separates the coordinate heading, source planes and Live Canvas at %i×%i", (width, height) => {
+    viewportWidth = width
+    viewportHeight = height
+    const frames: FrameRequestCallback[] = []
+    window.requestAnimationFrame = callback => frames.push(callback)
+
+    // Measure the actual title lines on the overlay, including the compact variant.
+    const context = Object.getPrototypeOf(
+      document.createElement("canvas").getContext("2d")!,
+    ) as CanvasRenderingContext2D
+    const fillText = context.fillText
+    const headings = new Map<string, number>()
+    const labels = new Map<string, number>()
+    vi.spyOn(context, "fillText").mockImplementation(function (this: CanvasRenderingContext2D, text, x, y, ...rest) {
+      fillText.call(this, text, x, y, ...rest)
+      const heading = /one point|three spaces/i.test(text)
+      if (!heading && !/^(CLIENT|VIEW|CONTENT)$/.test(text)) return
+      const ink = this.measureText(text)
+      const edge = heading ? y + ink.actualBoundingBoxDescent : y - ink.actualBoundingBoxAscent
+      const { d, f } = this.getTransform()
+      const viewY = (d * edge + f) * height / this.canvas.height
+      if (heading) headings.set(text, viewY)
+      else labels.set(text, Math.min(labels.get(text) ?? Infinity, viewY))
+    })
+    const container = document.createElement("div")
+    document.body.appendChild(container)
+    root = createRoot(container)
+    act(() => root?.render(<I18nProvider><CoordinatesExample /></I18nProvider>))
+    act(() => frames.splice(0).forEach(frame => frame(0)))
+    expect([...headings.keys()].join(" ")).toMatch(/one point, three spaces\./i)
+
+    const scene = createCoordinateSceneLayout(width, height)
+    const planes = createPlaneDefinitions(width, height, COORDINATE_PLANE_DOMAIN)
+    const titleBottom = Math.max(...headings.values())
+    let previousRight = 0
+    for (const name of ["client", "view", "content"] as const) {
+      const { placement } = planes[name]
+      if (placement.type !== "projective") throw new Error("expected projective plane")
+      const bounds = createFiniteProjectiveMapping(placement.matrix, placement.domain).contentBounds
+      expect.soft(labels.get(name.toUpperCase()), name).toBeGreaterThan(titleBottom)
+      expect.soft(bounds.x, name).toBeGreaterThan(previousRight)
+      expect.soft(bounds.y, name).toBeGreaterThan(titleBottom)
+      expect.soft(bounds.y + bounds.height, name).toBeLessThan(scene.console.y)
+      previousRight = bounds.x + bounds.width
+    }
+    expect(previousRight).toBeLessThan(scene.output.x)
+  })
+
   it("stages equivalent coordinate planes as a readable perspective sequence", () => {
     const definitions = createPlaneDefinitions(1012, 524, COORDINATE_PLANE_DOMAIN)
     const bounds = (["client", "view", "content"] as const).map((name) => {

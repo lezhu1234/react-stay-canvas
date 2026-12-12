@@ -56,6 +56,7 @@ import {
   coordinateConsoleIsCompact,
   createCoordinateCamera,
   createCoordinateProjection,
+  coordinateHeadingLayout,
   createCoordinateSceneLayout,
   createFrontFacingPanelDefinition,
   createPlaneBevelFaceProfile,
@@ -1603,7 +1604,8 @@ function createPlaneRuntime(
   })
   const xAxis = axisLabel("x", "left", "middle")
   const yAxis = axisLabel("y", "center", "bottom")
-  const xTicks = Array.from({ length: 5 }, () => axisTick("center", "top"))
+  const tickCount = presentation.projectedWidth < 180 ? 3 : 5
+  const xTicks = Array.from({ length: tickCount }, () => axisTick("center", "top"))
   const yTicks = Array.from({ length: 4 }, () => axisTick("right", "middle"))
   const pointGuide = new Line({
     x1: 0,
@@ -2326,33 +2328,29 @@ function updateHeroOverlay(
   viewSize: Readonly<{ width: number; height: number }>,
   copy: Readonly<{ eyebrow: string; first: string; second: string; compact: string; subtitle: string }>,
 ) {
-  const short = viewSize.height <= 740
-  const narrow = viewSize.width <= 900
-  const x = short ? 12 : narrow ? 18 : 56
-  const titleSize = short ? 19 : narrow ? 32 : 48
-  const titleWeight = short ? 600 : 400
-  const titleY = short ? 10 : narrow ? 32 : 68
+  const { x, y: titleY, size: titleSize, compact } = coordinateHeadingLayout(viewSize.width, viewSize.height)
+  const titleWeight = compact ? 600 : 400
   const lineGap = titleSize * 0.98
   overlay.eyebrow.update({
     x,
-    y: short ? 0 : narrow ? 12 : 28,
+    y: 0,
     text: "",
   })
   overlay.titleFirst.update({
     x,
     y: titleY,
-    text: short ? copy.compact : copy.first,
+    text: compact ? copy.compact : copy.first,
     font: { fontFamily: '"Helvetica Neue", "PingFang SC", "Noto Sans CJK SC", sans-serif', size: titleSize, fontWeight: titleWeight },
   })
   overlay.titleSecond.update({
     x,
     y: titleY + lineGap,
-    text: short ? "" : copy.second,
+    text: compact ? "" : copy.second,
     font: { fontFamily: '"Helvetica Neue", "PingFang SC", "Noto Sans CJK SC", sans-serif', size: titleSize, fontWeight: titleWeight },
   })
   overlay.subtitle.update({
     x,
-    y: titleY + lineGap * 2 + (narrow ? 5 : 10),
+    y: titleY + lineGap * 2 + 10,
     // Keep the accessible copy in the semantic DOM, but preserve the open
     // installation gap between the hero and the first physical pane.
     text: "",
@@ -2577,25 +2575,22 @@ function updateConsolePanelOverlay(
       ? rgba(229, 109, 72, 1)
       : rgba(33, 113, 76, eventEvidence ? 0.96 : 0.72) },
   })
-  const clientLabelFont = { size: compact ? 10 : 18, fontWeight: compact ? 520 : 400 }
-  const viewLabelFont = { size: compact ? 10 : 18, fontWeight: compact ? 520 : 400 }
-  const contentLabelFont = { size: compact ? 10 : 18, fontWeight: compact ? 520 : 420 }
-  const clientValueFont = { size: compact ? 17 : 20, fontWeight: compact ? 560 : 350 }
-  const viewValueFont = { size: compact ? 17 : 20, fontWeight: compact ? 560 : 350 }
-  const contentValueFont = { size: compact ? 17 : 20, fontWeight: compact ? 560 : 350 }
-  const arrowFont = { size: compact ? 14 : 16, fontWeight: 520 }
+  const labelSize = compact ? 10 : Math.min(18, frame.width / 62)
+  const labelFont = { size: labelSize, fontWeight: compact ? 520 : 400 }
+  const valueFont = { size: compact ? 17 : Math.min(20, frame.width / 68), fontWeight: compact ? 560 : 350 }
+  const arrowFont = { size: compact ? 14 : Math.min(16, labelSize), fontWeight: 520 }
   overlay.clientLabel.update({
     x: centers[0],
     y: labelY,
     text: "CLIENT",
-    font: clientLabelFont,
+    font: labelFont,
     fillConfig: { color: rgba(28, 32, 31, compact ? 0.72 : 1) },
   })
   overlay.clientValue.update({
     x: centers[0],
     y: valueY,
     text: formatPoint(probe.client),
-    font: clientValueFont,
+    font: valueFont,
     fillConfig: { color: rgba(22, 22, 22, compact ? 0.92 : 1) },
   })
   overlay.firstArrow.update({ x: arrows[0], y: valueY - 1, text: "→", font: arrowFont })
@@ -2603,14 +2598,14 @@ function updateConsolePanelOverlay(
     x: centers[1],
     y: labelY,
     text: "VIEW",
-    font: viewLabelFont,
+    font: labelFont,
     fillConfig: { color: rgba(35, 76, 171, compact ? 0.94 : 1) },
   })
   overlay.viewValue.update({
     x: centers[1],
     y: valueY,
     text: formatPoint(probe.view),
-    font: viewValueFont,
+    font: valueFont,
     fillConfig: { color: rgba(35, 76, 171, compact ? 0.94 : 1) },
   })
   overlay.clientDetail.update({
@@ -2632,14 +2627,14 @@ function updateConsolePanelOverlay(
     x: centers[2],
     y: labelY,
     text: "CONTENT",
-    font: contentLabelFont,
+    font: labelFont,
     fillConfig: { color: rgba(31, 103, 66, compact ? 0.94 : 1) },
   })
   overlay.contentValue.update({
     x: centers[2],
     y: valueY,
     text: formatPoint(probe.content),
-    font: contentValueFont,
+    font: valueFont,
     fillConfig: { color: rgba(31, 103, 66, compact ? 0.94 : 1) },
   })
   overlay.contentDetail.update({

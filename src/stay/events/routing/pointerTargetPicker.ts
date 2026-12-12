@@ -3,7 +3,7 @@ import type {
   ChildIdentity,
   ChildPointHitRuntime,
 } from "../../children/runtimeContracts"
-import { stayInstantChildPointHits } from "../../children/stayInstantChildRuntime"
+import { includesPointerCandidate, stayInstantChildPointHits } from "../../children/stayInstantChildRuntime"
 import type {
   CoordinateFrame,
   PointerCoordinates,
@@ -24,7 +24,9 @@ export function createPointTargetPicker<TChild extends ChildIdentity>(
 ): PointerTargetPicker<TChild> {
   return {
     hits: (candidates, coordinates, coordinateFrame) => {
-      const spatial = spatialTarget?.(coordinates)
+      const spatial = spatialTarget && includesPointerCandidate(candidates, rootChild)
+        ? spatialTarget(coordinates)
+        : undefined
       return candidates.filter((child) => {
         if (child === rootChild) {
           const { x, y } = coordinates.view

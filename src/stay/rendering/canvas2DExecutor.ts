@@ -33,10 +33,10 @@ export function executeCanvas2DRenderPlan({
 }: Canvas2DRenderProps) {
   for (const item of items) {
     const { child, shape } = item
-    const presentSpatial = recordSpatial && shape.isSpatial()
-      ? spatialPresenter(item, recordSpatial)
-      : undefined
     const projection = resolveRenderItemProjection(item)
+    const presentSpatial = recordSpatial && shape.isSpatial()
+      ? spatialPresenter(item, recordSpatial, projection ? undefined : context)
+      : undefined
     if (projection) {
       if (!getProjectiveQuality) {
         throw new Error("projective Canvas2D rendering requires explicit quality")

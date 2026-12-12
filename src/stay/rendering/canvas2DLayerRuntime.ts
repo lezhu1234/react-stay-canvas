@@ -1,4 +1,4 @@
-import { SpatialFrame, type RecordSpatialPart } from "./spatialFrame"
+import type { SpatialFrame } from "./spatialFrame"
 import type {
   DrawCanvasContext,
 } from "../../types/canvas"
@@ -32,7 +32,19 @@ function clearContext(
 export class Canvas2DLayerRuntime {
   readonly backend = "canvas2d"
   context!: DrawCanvasContext
-  spatial?: SpatialFrame
+  #spatial?: SpatialFrame
+
+  get spatial() { return this.#spatial }
+
+  present(frame: SpatialFrame) {
+    this.#spatial = frame.empty ? undefined : frame
+  }
+
+  discardSpatial(removed: (id: string, name: string) => boolean) {
+    if (!this.#spatial) return
+    this.#spatial.discard(removed)
+    if (this.#spatial.empty) this.#spatial = undefined
+  }
 
   constructor(
     readonly surface: CanvasLayerSurface,
@@ -43,7 +55,7 @@ export class Canvas2DLayerRuntime {
   ) {}
 
   resizeBackingStore(resize: LayerSurfaceResize) {
-    this.spatial = undefined
+    this.#spatial = undefined
     resizeLayerSurface(this.surface, resize)
   }
 
@@ -51,7 +63,7 @@ export class Canvas2DLayerRuntime {
     return true
   }
 
-  destroy() { this.spatial = undefined }
+  destroy() { this.#spatial = undefined }
 
   resolveContext() {
     const context = this.resolveConfiguredContext(this.surface)
@@ -64,7 +76,7 @@ export class Canvas2DLayerRuntime {
 
   clear(context: DrawCanvasContext) {
     this.context = context
-    this.spatial = undefined
+    this.#spatial = undefined
     clearContext(
       context,
       this.surface.width,
@@ -77,10 +89,9 @@ export class Canvas2DLayerRuntime {
     logicalWidth: number,
     logicalHeight: number,
     transform: ContentToViewFrame,
-    draw: (context: DrawCanvasContext, record: RecordSpatialPart) => void
+    draw: (context: DrawCanvasContext) => void
   ) {
     this.context = context
-    let pending: SpatialFrame | undefined
     const backingScaleX = this.surface.width / logicalWidth
     const backingScaleY = this.surface.height / logicalHeight
 
@@ -96,14 +107,11 @@ export class Canvas2DLayerRuntime {
         backingScaleX * transform.offsetX,
         backingScaleY * transform.offsetY
       )
-      draw(context, (part) => {
-        pending ??= new SpatialFrame(transform, logicalWidth, logicalHeight)
-        pending.parts.push(part)
-      })
+      draw(context)
     } finally {
       context.restore()
     }
-    this.spatial = pending
+    this.#spatial = undefined
   }
 }
 

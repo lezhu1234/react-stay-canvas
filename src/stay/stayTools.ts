@@ -33,7 +33,7 @@ import { infixExpressionParser } from "../utils/selectors"
 import { StayAnimatedChild } from "./children/stayAnimatedChild"
 import { isStayInstantChild, isStayWebGLChild } from "./children/stayChild"
 import { StayInstantChild } from "./children/stayInstantChild"
-import { stayInstantChildPointHits } from "./children/stayInstantChildRuntime"
+import { includesPointerCandidate, stayInstantChildPointHits } from "./children/stayInstantChildRuntime"
 import {
   diffHistoryChild,
   materializeHistoryShapes,
@@ -427,11 +427,9 @@ export function stayTools<Origin>(this: Stay<any, any, Origin>): StayTools<Origi
         sortBy
       )
 
-      const spatial = this.root.pickSpatial(() => {
-        const coordinates = this.coordinatesForView(view ?? 0)
-        const frame = coordinates.getFrame(this.root.getSurfaceMetrics(view))
-        return coordinates.contentToView(point, frame)
-      }, view)
+      const spatial = includesPointerCandidate(selectorChildren, this.rootChild)
+        ? this.root.pickSpatialAtContent(point, view)
+        : undefined
       let hitChildren: StayInstantChild[] = selectorChildren.filter((c: StayInstantChild) =>
         c.id === spatial?.childId || stayInstantChildPointHits.contains(c, point, view)
       )

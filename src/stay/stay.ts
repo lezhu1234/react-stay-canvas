@@ -17,6 +17,7 @@ import {
 } from "../userConstants"
 import { uuid4 } from "../utils/identifiers"
 
+import { StayAnimatedChild } from "./children/stayAnimatedChild"
 import { ChildrenStore } from "./children/childrenStore"
 import {
   isStayInstantChild,
@@ -154,7 +155,8 @@ class Stay<EventName extends string, HistorySnapshot = unknown, Origin = Event> 
         runtimeOptions.beforeFrame?.(now)
       },
       runtimeOptions.frameClock,
-      this.coordinatesForView
+      this.coordinatesForView,
+      (id, name) => this.#isRemovedPart(id, name)
     )
     this.sceneTransactions = new CanvasSceneTransactions(
       this.root,
@@ -296,6 +298,12 @@ class Stay<EventName extends string, HistorySnapshot = unknown, Origin = Event> 
     return this.children
       .findBySimpleSelector(selector, this.getShapeChildren())
       .filter(isStayInstantChild)
+  }
+
+  #isRemovedPart(id: string, name: string) {
+    const child = this.findChildById(id)
+    if (!child?.shapeMap.has(name)) return true
+    return child instanceof StayAnimatedChild && this.sceneTransactions.isExitingPart(child, name)
   }
 
   findChildById(id: string): StayInstantChild | undefined {

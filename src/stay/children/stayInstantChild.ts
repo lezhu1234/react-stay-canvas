@@ -239,6 +239,12 @@ export class StayInstantChild<T extends InstantShape = InstantShape> {
   }
 
   containsPointer(point: ContentPoint, view?: number): boolean {
+    return this.canvas.pickSpatialAtContent(point, view)?.childId === this.id ||
+      this.containsImmediate(point, view)
+  }
+
+  /** @internal Batch queries resolve the spatial target once for all Children. */
+  containsImmediate(point: ContentPoint, view?: number): boolean {
     const localPoint = this.toLocalPoint(point)
     if (!localPoint) return false
     for (const shape of this.shapeMap.values()) {
@@ -377,12 +383,6 @@ export class StayInstantChild<T extends InstantShape = InstantShape> {
     return Array.isArray(shape) ? shape : [shape]
   }
 
-  /** @internal Prepared timelines with the same ID do not own live parts. */
-  protected discardRemovedParts(previous: ReadonlyMap<string, unknown>, next: ReadonlyMap<string, unknown>) {
-    if (!previous.size) return
-    this.canvas.discardSpatial((id, name) => id === this.id && previous.has(name) && !next.has(name))
-  }
-
   private replaceShapeMap({ nextShapeMap, previousLayers }: ShapeReplacement<T>) {
     const retainedShapes = new Set(nextShapeMap.values())
     this.shapeMap.forEach((shape) => {
@@ -390,7 +390,7 @@ export class StayInstantChild<T extends InstantShape = InstantShape> {
         shape.parent = undefined
       }
     })
-    this.discardRemovedParts(this.shapeMap, nextShapeMap)
+    this.canvas.discardSpatial((id, name) => id === this.id && !nextShapeMap.has(name))
     this.shapeMap = nextShapeMap
     previousLayers.forEach((layer) => this.updatedLayers.add(layer))
   }

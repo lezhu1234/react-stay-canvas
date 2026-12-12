@@ -14,6 +14,59 @@ function pixel(canvas: HTMLCanvasElement, x: number, y: number) {
 }
 
 describe("SpatialBox playback, presentation and output", () => {
+  it("clears both old layers at the next seek even if refresh drew the previous timeline", () => {
+    const { stage, layers } = createStage({ width: 120, height: 60, layers: 2 })
+    onTestFinished(() => stage.destroy())
+    const { tools } = stage
+    const bar = tools.createChild({ id: "slot", className: "bar" })
+    const rect = { x: 10, y: 10, width: 40, height: 40, transition: { durationMs: 0 } }
+    bar.replaceSlice("label", [new Rectangle({
+      ...rect, fillConfig: { color: { r: 15, g: 30, b: 40, a: 1 } },
+    })], false)
+    bar.replaceSlice("body", [new SpatialBox({ ...rect, x: 70, layer: 1 })], false)
+    const opacity = () => [pixel(layers[0], 30, 30)[3], pixel(layers[1], 90, 30)[3]]
+    const body = { x: 90, y: 30 }
+    tools.progress({ timeMs: 0 })
+    expect(opacity()).toEqual([255, 255])
+    expect(tools.pickSpatial(body)?.shapeName).toBe("body")
+
+    bar.replaceTimeline(new Map())
+    expect(tools.pickSpatial(body)?.shapeName).toBe("body")
+    tools.refresh()
+    expect(opacity()).toEqual([255, 255])
+    expect(tools.pickSpatial(body)?.shapeName).toBe("body")
+
+    tools.progress({ timeMs: 0 })
+    expect(opacity()).toEqual([0, 0])
+    expect(tools.pickSpatial(body)).toBeUndefined()
+    expect(tools.getContainPointChildren({ selector: ".bar", point: { x: 30, y: 30 } })).toEqual([])
+  })
+
+  it("keeps destination-over local to its own layer when saving the displayed frame", async () => {
+    const { stage, top } = createStage({ width: 60, height: 60, layers: 2 })
+    onTestFinished(() => stage.destroy())
+    const { tools } = stage
+    const rect = { x: 10, y: 10, width: 40, height: 40, yaw: 0, pitch: 0 }
+    const bottom = tools.appendChild({
+      id: "lower", className: "bar",
+      shape: new SpatialBox({ ...rect, shade: () => ({ r: 220, g: 40, b: 50 }) }),
+    })
+    const upper = tools.appendChild({
+      id: "upper", className: "bar",
+      shape: new SpatialBox({
+        ...rect, layer: 1, globalConfig: { gco: "destination-over" },
+        shade: () => ({ r: 25, g: 99, b: 201 }),
+      }),
+    })
+    stage.draw({})
+    expect(pixel(top, 30, 30)).toEqual([25, 99, 201, 255])
+    expect(tools.pickSpatial({ x: 30, y: 30 })?.childId).toBe("upper")
+    const saved = await tools.regionToTargetCanvas({
+      area: { x: 0, y: 0, width: 60, height: 60 }, children: [bottom, upper],
+    })
+    expect(pixel(saved, 30, 30)).toEqual(pixel(top, 30, 30))
+  })
+
   it("keeps a 2D label interactive beside a 3D component in a custom transition", () => {
     const { stage, top } = createStage({ width: 240, height: 80, layers: 1 })
     onTestFinished(() => stage.destroy())

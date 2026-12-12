@@ -54,8 +54,8 @@ export function resolveProjectiveRasterSpec(
 }
 
 export function assertProjectiveShapeCanRasterize(shape: InstantShape) {
-  // Destination-dependent composition cannot be reproduced inside an isolated
-  // Shape raster. Both Canvas2D and WebGL share this compatibility boundary.
+  // The projected mesh applies the same stacking order to the target layer.
+  if (shape.isSpatial() && shape.globalConfig.gco === "destination-over") return
   if (shape.globalConfig.gco !== "source-over") {
     throw new RangeError(
       "projective rendering currently supports source-over Shapes"

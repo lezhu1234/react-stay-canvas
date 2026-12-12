@@ -191,6 +191,11 @@ export class CanvasSceneTransactions implements SceneTransactions {
     if (update !== this.#current || update.state !== "new") throw new Error("Scene step is stale")
   }
 
+  /** Handoff draws parts of the old scene that the new timeline no longer owns. */
+  isExitingPart(child: StayAnimatedChild, name: string): boolean {
+    return !!this.#handoff?.sources.get(child.id)?.has(name) && !child.hasSlice(name)
+  }
+
   renderingExits(): StayAnimatedChild[] {
     return [...(this.#handoff?.exiting.values() ?? [])]
   }

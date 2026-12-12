@@ -260,6 +260,11 @@ export class StayAnimatedChild<
       updateCurrentShape(name, this.sampleSliceFrame(slice, time, bound))
     })
 
+    // A refresh between timeline replacement and sampling can consume the
+    // original invalidation while the previous projection is still on screen.
+    if (!this.frameMapInfo.size) {
+      this.shapeMap.forEach(shape => this.updatedLayers.add(shape.layer))
+    }
     this.frameMapInfo = currentFrameMapInfo
     this.shapeMap = currentShapeMap
   }
@@ -559,7 +564,6 @@ export class StayAnimatedChild<
     const compiledTimeline = this.compileTimeline(frameMap, prependZeroShape)
 
     this.getLayers().forEach((layer) => this.updatedLayers.add(layer))
-    this.discardRemovedParts(this.shapeFramesMap, compiledTimeline)
     this.shapeFramesMap = compiledTimeline
     this.frameMapInfo = new Map()
     this.refreshTotalDurationMs()

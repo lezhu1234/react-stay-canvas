@@ -162,6 +162,8 @@ Custom Shapes use the same public hooks as the built-in box. Return `true` from 
 
 Composite shapes can implement `containsImmediate(point)` to query only their 2D components.
 
+Spatial parts support `globalConfig.gco` values `source-over` (default) and `destination-over`. A back draw goes behind prior draws on the same layer. Upper layers stay above lower layers, including in captures. Other spatial compositing modes throw a `RangeError` when drawn. Existing 2D composition rules still apply.
+
 ## ShapeDrawProps
 
 | Field | Type | Meaning |

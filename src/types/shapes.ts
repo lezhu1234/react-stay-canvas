@@ -1,9 +1,8 @@
 import type { Matrix4, Vector3 } from "../stay/webgl2/math3D"
-import type { ViewRect } from "./coordinates"
 import type { StayShapeTransitionConfig } from "./animation"
 import type { DrawCanvasContext } from "./canvas"
 import type { Dict, NumericString, valueof } from "./common"
-import type { PointType } from "./geometry"
+import type { PointType, Rect } from "./geometry"
 import type { DRAW_ACTIONS } from "../userConstants"
 import type { RGBA } from "../vendor/w3color"
 
@@ -19,7 +18,7 @@ export type ShapeConfig = {
 /** A projection in Shape-local coordinates. The intersection must use the drawn geometry. */
 export interface SpatialSurface {
   readonly viewProjection: Matrix4
-  readonly viewport: ViewRect
+  readonly viewport: Rect
   readonly intersect: (ray: { readonly near: Vector3; readonly far: Vector3 }) => Vector3 | undefined
 }
 

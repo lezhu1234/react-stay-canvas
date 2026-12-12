@@ -1,6 +1,8 @@
-import type { ViewPoint } from "../../types/coordinates"
+import type { DrawCanvasContext } from "../../types/canvas"
+import type { ContentPoint, ViewPoint } from "../../types/coordinates"
+import type { PointType, Rect } from "../../types/geometry"
 import type { SpatialHit, SpatialSurface } from "../../types/shapes"
-import type { CoordinateFrame } from "../coordinates/coordinateSystem"
+import type { CoordinateFrame, CoordinateSystem } from "../coordinates/coordinateSystem"
 import { placementToLocalPoint, type ChildPlacementRuntime } from "../placements/childPlacement"
 import { viewRay } from "../webgl2/projection"
 import type { RenderItem } from "./renderPlan"
@@ -11,53 +13,77 @@ interface PresentedPart extends SpatialSurface {
   readonly placement: ChildPlacementRuntime
 }
 
-export type RecordSpatialPart = (part: PresentedPart) => void
+export type RecordSpatialPart = (part: PresentedPart, behind: boolean) => void
 
 // Resolve the placement and identity at draw time. A reusable camera matrix or
 // viewport may be changed by the author as soon as the drawing callback returns.
-export function spatialPresenter({ child, shapeName }: RenderItem, record: RecordSpatialPart) {
+export function spatialPresenter(
+  { child, shapeName, shape }: RenderItem,
+  record: RecordSpatialPart,
+  context?: DrawCanvasContext
+) {
   const placement = child.getDrawPlacement()
   const childId = child.id
   return ({ viewProjection, viewport, intersect }: SpatialSurface) => record({
     childId, shapeName, placement, intersect,
     viewProjection: viewProjection.slice(),
     viewport: { ...viewport },
-  })
+  }, (context?.globalCompositeOperation ?? shape.globalConfig.gco) === "destination-over")
+}
+
+function inViewport({ x, y }: PointType, rect: Rect) {
+  return x >= rect.x && x <= rect.x + rect.width && y >= rect.y && y <= rect.y + rect.height
+}
+
+function intersectPart(part: PresentedPart, content: ContentPoint) {
+  const local = placementToLocalPoint(part.placement, content)
+  if (!local || !inViewport(local, part.viewport)) return
+  const ray = viewRay(part.viewProjection, part.viewport, local)
+  return ray && part.intersect(ray)
 }
 
 /** One successful Canvas2D pass. Separate composited surfaces use painter order. */
 export class SpatialFrame {
-  readonly parts: PresentedPart[] = []
+  private readonly front: PresentedPart[] = []
+  private readonly back: PresentedPart[] = []
+
+  get empty() { return !this.front.length && !this.back.length }
+
+  add(part: PresentedPart, behind: boolean) {
+    const stack = behind ? this.back : this.front
+    stack.push(part)
+  }
 
   constructor(
-    private readonly transform: CoordinateFrame["contentToView"],
-    private readonly width: number,
-    private readonly height: number
+    readonly coordinates: CoordinateSystem,
+    private readonly frame: CoordinateFrame
   ) {}
 
   discard(removed: (childId: string, shapeName: string) => boolean) {
-    let keep = 0
-    for (const part of this.parts) {
-      if (!removed(part.childId, part.shapeName)) this.parts[keep++] = part
+    for (const stack of [this.front, this.back]) {
+      let keep = 0
+      for (const part of stack) {
+        if (!removed(part.childId, part.shapeName)) stack[keep++] = part
+      }
+      stack.length = keep
     }
-    this.parts.length = keep
   }
 
-  pick({ x, y }: ViewPoint, view: number, layer: number): SpatialHit | undefined {
-    if (x < 0 || y < 0 || x > this.width || y > this.height) return
-    const { offsetX, offsetY, scale } = this.transform
-    const content = { x: (x - offsetX) / scale, y: (y - offsetY) / scale }
-    for (let i = this.parts.length - 1; i >= 0; i--) {
-      const part = this.parts[i]
-      const local = placementToLocalPoint(part.placement, content)
-      if (!local) continue
-      const rect = part.viewport
-      if (local.x < rect.x || local.x > rect.x + rect.width ||
-          local.y < rect.y || local.y > rect.y + rect.height) continue
-      const ray = viewRay(part.viewProjection, rect, local)
-      if (!ray) continue
-      const world = part.intersect(ray)
+  pick(point: ViewPoint, view: number, layer: number): SpatialHit | undefined {
+    if (!inViewport(point, this.frame.viewBounds)) return
+    const content = this.coordinates.viewToContent(point, this.frame)
+    // Front draws cover prior draws. Back draws only fill uncovered pixels.
+    const hit = (part: PresentedPart) => {
+      const world = intersectPart(part, content)
       if (world) return { childId: part.childId, shapeName: part.shapeName, view, layer, world }
+    }
+    for (let i = this.front.length - 1; i >= 0; i--) {
+      const result = hit(this.front[i])
+      if (result) return result
+    }
+    for (const part of this.back) {
+      const result = hit(part)
+      if (result) return result
     }
   }
 }

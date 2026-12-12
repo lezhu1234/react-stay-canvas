@@ -13,6 +13,7 @@ import {
 import { executeCanvas2DRenderPlan } from "./rendering/canvas2DExecutor"
 import { resolveCanvas2DProjectiveQuality } from "./rendering/canvas2DProjectiveQuality"
 import { createLayerRenderPlan } from "./rendering/renderPlan"
+import { SpatialFrame } from "./rendering/spatialFrame"
 import { ChildLayerScheduler } from "./rendering/childLayerScheduler"
 
 interface DrawLayer {
@@ -57,7 +58,8 @@ export class Renderer {
     coordinates: CoordinateSystem,
     private readonly beforeFrame: (now: number) => void = () => {},
     private readonly frameClock: RendererFrameClock = globalRendererFrameClock(),
-    private readonly coordinatesForView: (view: number) => CoordinateSystem = () => coordinates
+    private readonly coordinatesForView: (view: number) => CoordinateSystem = () => coordinates,
+    private readonly isRemovedPart: (id: string, name: string) => boolean = () => false
   ) {
     this.#layers = Array.from(
       { length: root.layerCount },
@@ -182,9 +184,13 @@ export class Renderer {
       })
     }
 
-    this.root.withLayerFrame(layerIndex, frame.contentToView, (context, recordSpatial) => {
+    let presented: SpatialFrame | undefined
+    this.root.withLayerFrame(layerIndex, frame.contentToView, (context) => {
       executeCanvas2DRenderPlan({
-        recordSpatial,
+        recordSpatial: (part, behind) => {
+          presented ??= new SpatialFrame(this.coordinatesForView(this.root.getLayerView(layerIndex)), frame)
+          presented.add(part, behind)
+        },
         context,
         items,
         getNow: () => now,
@@ -198,6 +204,10 @@ export class Renderer {
         },
       })
     })
+    // Exit copies and parts removed by a later draw callback may still have painted.
+    if (!presented) return
+    presented.discard(this.isRemovedPart)
+    this.root.presentSpatialFrame(layerIndex, presented)
   }
 
   // The continuous render loop. Incremental: draw() only repaints dirty layers,

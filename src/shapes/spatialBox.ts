@@ -155,7 +155,7 @@ export class SpatialBox extends AnimatedShape {
     })
   }
 
-  update(props: Partial<SpatialBoxProps>): this {
+  private updateGeometry(props: Partial<SpatialBoxProps>) {
     this.x = props.x ?? this.x
     this.y = props.y ?? this.y
     this.width = props.width ?? this.width
@@ -163,9 +163,13 @@ export class SpatialBox extends AnimatedShape {
     this.depth = props.depth ?? this.depth
     this.yaw = props.yaw ?? this.yaw
     this.pitch = props.pitch ?? this.pitch
+    this.area = this.width * this.height
+  }
+
+  update(props: Partial<SpatialBoxProps>): this {
+    this.updateGeometry(props)
     this.shade = props.shade ?? this.shade
     this.intersect = props.intersect ?? this.intersect
-    this.area = this.width * this.height
     if (props.transition) this.transition = { ...this.transition, ...props.transition }
     this.globalConfig.gco = props.globalConfig?.gco ?? this.globalConfig.gco
     return this.applyUpdate(props)

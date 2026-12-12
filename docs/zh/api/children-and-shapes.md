@@ -162,6 +162,8 @@ interface CanvasGlobalProps {
 
 组合形状可覆盖 `containsImmediate(point)`，只查询其二维子部件。
 
+三维部件支持同一图层内的前叠（`globalConfig.gco: "source-over"`，默认）和后叠（`destination-over`）。后叠只填补本层已有图形未遮挡的位置。上层仍位于下层之前，保存时保留这一顺序。其他三维合成模式在绘制时抛出 `RangeError`。二维图形沿用原有规则。
+
 ## ShapeDrawProps
 
 | 字段 | 类型 | 说明 |

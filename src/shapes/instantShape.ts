@@ -183,35 +183,35 @@ export abstract class InstantShape {
     }
   }
 
+  private drawComposition() {
+    const { gco } = this.globalConfig
+    if (gco !== "source-over" && gco !== "destination-over" && this.isSpatial()) {
+      throw new RangeError("Spatial shapes support only source-over and destination-over composition")
+    }
+    return gco
+  }
+
+  private drawPaint(props: ShapeDrawProps, actions: InstantShape["stateDrawFuncMap"][string]) {
+    const { context } = props
+    let strokeContinues = false
+    if (this.shouldStroke()) {
+      this.setStroke(context, this.strokeConfig)
+      strokeContinues = !!actions.stroke?.call(this, props)
+    }
+    if (this.shouldFill()) {
+      this.setFill(context, this.fillConfig)
+      if (!strokeContinues) actions.fill?.call(this, props)
+    }
+  }
+
   draw(props: ShapeDrawProps): boolean {
-    const forchDraw = props.forchDraw ?? false
-    if (!this.parent && !forchDraw) {
-      return true
-    }
-    const { context, now, width, height } = props
-    // this.draw({ context, canvas, now })
-    if (this.updateNextFrame) {
-      const drawFunction = this.stateDrawFuncMap[this.state]
-
-      let updateNextFrame = false
-
-      context.globalCompositeOperation = this.globalConfig.gco
-
-      drawFunction.commonDraw?.bind(this)(props)
-
-      if (this.shouldStroke()) {
-        this.setStroke(context, this.strokeConfig)
-        updateNextFrame ||= drawFunction.stroke?.bind(this)(props) ?? false
-      }
-      if (this.shouldFill()) {
-        this.setFill(context, this.fillConfig)
-        updateNextFrame ||= drawFunction.fill?.bind(this)(props) ?? false
-      }
-
-      drawFunction.afterDraw?.bind(this)(props)
-
-      // this.updateNextFrame = drawStateResult || false
-    }
+    if (!this.parent && !props.forchDraw) return true
+    if (!this.updateNextFrame) return false
+    const actions = this.stateDrawFuncMap[this.state]
+    props.context.globalCompositeOperation = this.drawComposition()
+    actions.commonDraw?.call(this, props)
+    this.drawPaint(props, actions)
+    actions.afterDraw?.call(this, props)
     return this.updateNextFrame
   }
 
@@ -334,6 +334,11 @@ export abstract class InstantShape {
 
   /** Opt into picking the last presented surface instead of the current bounds. */
   isSpatial(): boolean { return false }
+
+  /** @internal Back draws must stay above the contents of lower canvas layers. */
+  requiresIsolatedCapture(): boolean {
+    return this.globalConfig.gco === "destination-over" && this.isSpatial()
+  }
 
   /** Only 2D geometry participates in live pointer queries before the next paint. */
   containsImmediate(point: PointType): boolean {

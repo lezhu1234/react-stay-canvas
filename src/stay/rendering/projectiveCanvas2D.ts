@@ -133,7 +133,6 @@ function drawTriangle(
     context.lineTo(target[2].x, target[2].y)
     context.closePath()
     context.clip()
-    context.globalCompositeOperation = "source-over"
     applyTriangleTransform(context, source, target)
     context.drawImage(surface, 0, 0)
   } finally {
@@ -200,11 +199,12 @@ export function executeCanvas2DProjectiveItem(props: ProjectiveDrawProps) {
   positiveInteger(props.mesh.columns, "projective mesh columns")
   positiveInteger(props.mesh.rows, "projective mesh rows")
   const surface = rasterizeShape({ ...props, rasterScale })
-  drawProjectedMesh(
-    props.context,
-    surface,
-    props.projection,
-    props.mesh,
-    rasterScale
-  )
+  const { context, shape, projection, mesh } = props
+  context.save()
+  try {
+    context.globalCompositeOperation = shape.globalConfig.gco
+    drawProjectedMesh(context, surface, projection, mesh, rasterScale)
+  } finally {
+    context.restore()
+  }
 }

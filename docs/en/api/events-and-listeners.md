@@ -103,6 +103,18 @@ The exported `EventProps<EventName, StoreSchema?, StateStoreSchema?>` type combi
 - `withTargetConditionCallback` applies an additional predicate to one candidate Child;
 - runtime scope, not action-name inference in application code, determines whether a dynamic Event is session or global.
 
+### `release` in conditions
+
+The `conditionCallback` argument includes `release?: PointerRelease` only when the button that started the press is released normally. An unmatched release, a different button, an implicit end or a cancellation has no release data. All conditions for this input share the same read-only values.
+
+| Field | Meaning |
+| --- | --- |
+| `durationMs` | Milliseconds from press to release at the input layer, excluding Worker queue time |
+| `viewDistance` | Straight-line distance between press and release in view pixels |
+| `dragActivated` | Whether the drag activated, even if the pointer returned to its starting position |
+
+See [Custom clicks](../interaction-and-events.md#custom-clicks) for composition and replacement.
+
 ## Predefined action names
 
 Mouse and pointer:

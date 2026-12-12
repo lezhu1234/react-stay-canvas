@@ -18,12 +18,12 @@ DOM
 
 ```text
 src/stay/events/
-├── clickPairing.ts
 ├── contracts.ts
 ├── gesturePhases.ts
 ├── input/
 │   ├── domInputAdapter.ts
 │   ├── eventDispatcher.ts
+│   ├── forwardedInput.ts
 │   ├── manualActionAdapter.ts
 │   ├── pointerSession.ts
 │   └── pressedInputState.ts
@@ -39,7 +39,8 @@ src/stay/events/
 - `input` 将 DOM 输入标准化为 `EventInput`，其中公开 raw action 与 Pointer Session 状态转换彼此独立。
 - `runtime` 按一次注册顺序同时处理 raw action 和 session transition，并管理带 role/scope 的动态事件注册表。
 - `routing` 解析 listener、state、selector、target 和绑定 session id 的 gesture owner，最后调用用户 callback。
-- `gesturePhases.ts` 定义事件 definition 的 role/scope；`clickPairing.ts` 保存绑定 session id 的点击配对状态。
+- `gesturePhases.ts` 区分普通动作与手势阶段。`click` 是由公开条件识别的普通动作。
+- `PointerSession` 在起始键正常松开时计算持续时间。`EventRuntime` 结合视图位移和已有的拖动激活记录，为同一次输入的所有条件提供只读 `release`。默认点击条件与自定义条件共用这些事实。
 - `contracts.ts` 只声明相邻层之间使用的窄接口，不保存状态，也不实现业务逻辑。
 - `Stay` 是组合根，负责创建并连接上述对象；各层不反向依赖 `Stay`。
 
@@ -95,7 +96,7 @@ src/stay/events/
 ## Runtime invariants
 
 - `EventRegistry` 是事件定义的唯一存储；注册、替换、删除和清空都经由该对象完成。
-- Registry entry 显式保存 ordinary/click/gesture role 与 persistent/current-session scope；Runtime 不在派发分支中临时猜测动态定义归属，也不保存并发 Pointer Session 槽位。
+- 注册项区分普通动作与手势，并记录常驻或本次会话的作用域。点击条件由 `PredefinedEventList.ClickEvent` 提供，运行时不按名称预先判断点击。
 - 每次原始输入先快照事件名称，随后按名称实时读取定义：新增名称下一轮生效，删除立即生效，同名替换保持原位置并可在本轮生效。
 - 每个匹配定义独立创建 `NormalizedActionEvent`，并在执行该定义时实时读取 state；一个定义修改 event seed 不污染后续定义。
 - DOM 和手动输入在进入 listener 路由前都转换为 `NormalizedActionEvent`；Router 不读取原生 Event 上的自定义字段。

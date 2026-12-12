@@ -7,6 +7,7 @@ import {
   defaultShapeTransitionRegistry, type ShapeTransitionModule,
 } from "../../dist/index"
 import {
+  PredefinedEventList as WorkerEvents,
   Rectangle as WorkerRectangle,
   StayAnimatedChild as WorkerAnimatedChild,
   type CanvasWorkerInstallation,
@@ -39,7 +40,8 @@ const replacement: SceneSubmission = {
   children: [{ id: "value", className: "value", slices: [{ name: "body", frames: [shape] }] }],
 }
 const installation: CanvasWorkerInstallation<void, number> = {
-  setup: ({ yield: yieldTurn }) => {
+  setup: ({ canvas, yield: yieldTurn }) => {
+    canvas.registerEvent(WorkerEvents.ClickEvent)
     void yieldTurn()
   },
   run: async (_input, context) => {

@@ -30,6 +30,7 @@ export type PointerSessionRef = {
 export type PointerSessionTransition = {
   phase: "start" | "continue" | "end" | "cancel"
   outcome?: "released" | "implicit-release" | "cancelled"
+  releaseDurationMs?: number
   cancelReason?: PointerSessionCancelReason
 }
 

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { createCanvasWorkerClient, Rectangle } from "react-stay-canvas"
 import { installCanvasWorker } from "../src/worker"
 import type { CanvasRuntimeTools, CanvasSurfaceMetrics } from "react-stay-canvas"
+import { md, mu } from "./helpers/stage"
 
 class Surface {
   readonly native = createCanvas(1, 1)
@@ -147,6 +148,31 @@ describe("optional dual viewport through the public Worker client", () => {
       { view: 0, id: "code", x: 65, y: 15 },
       { view: 1, id: "visualization", x: 65, y: 15 },
     ])
+  })
+
+  it("measures the press before Worker delivery when a release waits in the queue", async () => {
+    const { canvas, layers, worker } = await fixture()
+    const observed: string[] = []
+    canvas.registerEvent({
+      name: "quick-release",
+      trigger: "mouseup",
+      conditionCallback: ({ release }) => release?.durationMs === 499,
+    })
+    canvas.addEventListener({
+      name: "observe-clicks",
+      event: ["click", "quick-release"],
+      callback: ({ e }) => { observed.push(e.name) },
+    })
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1000)
+    const deliver = worker.postMessage
+    layers[1].dispatchEvent(md(510, 210))
+    clock.mockReturnValue(1499)
+    vi.spyOn(worker, "postMessage").mockImplementationOnce((message) => {
+      clock.mockReturnValue(2300)
+      deliver(message)
+    })
+    layers[1].dispatchEvent(mu(510, 210))
+    expect(observed).toEqual(["click", "quick-release"])
   })
 
   it("preserves the existing single-surface call without additional views", async () => {

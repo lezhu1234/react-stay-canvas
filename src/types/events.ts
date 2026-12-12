@@ -224,12 +224,23 @@ export interface UserSuccessCallbackProps<
   deleteEvent: (name: EventName) => void
 }
 
+/** Facts about the normal release of the button that started this press. */
+export interface PointerRelease {
+  /** Elapsed time at input capture, before dispatch to a Worker. */
+  readonly durationMs: number
+  /** Straight-line distance between the press and release in view pixels. */
+  readonly viewDistance: number
+  /** True even when the pointer returned to the press position after activation. */
+  readonly dragActivated: boolean
+}
+
 export interface UserConditionCallbackProps<
   EventName extends string,
   StoreSchema extends object = never,
   StateStoreSchema extends object = never,
 > {
   e: ActionEvent<EventName>
+  readonly release?: PointerRelease
   store: StayStoreFor<StoreSchema>
   stateStore: StayStoreFor<StateStoreSchema>
 }

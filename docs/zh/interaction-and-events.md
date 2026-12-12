@@ -288,7 +288,7 @@ function hasPointerTarget<EventName extends string>(
 | `mousedown`、`mouseup` | 主指针按下和松开；mouse chord 的额外按键也会分别产生动作 |
 | `mousemove` | 指针移动且主键 `mouse0` 未按下 |
 | `mouseenter`、`mouseleave` | 指针进入或离开顶层 Canvas |
-| `click` | 正常按下和松开间隔小于 500ms，且移动距离小于 10px |
+| `click` | 配对的正常松开，持续时间小于 500 毫秒，起点与终点相距小于 10 个视图像素，且未激活拖动 |
 | `dragstart` | 主键按下，且未按 Control |
 | `drag` | 主键保持按下，移动至少 10px，且未按 Control |
 | `dragend` | 已进入 drag 后正常结束，或当前 drag 会话被取消 |
@@ -302,6 +302,24 @@ function hasPointerTarget<EventName extends string>(
 | `dragover`、`drop` | 浏览器原生拖放输入 |
 
 `undo` 和 `redo` 只是动作名，不会自动调用 `tools.undo()` 或 `tools.redo()`；应用需要注册对应 Listener。
+
+### 自定义点击
+
+直接定义同名 `click` 会完整替换判断。下例允许移动，甚至允许已激活拖动，且把恰好 500 毫秒也计入。原监听器仍订阅 `click`。
+
+```ts
+import { PredefinedEventList, type EventProps } from "react-stay-canvas"
+
+const quickRelease = {
+  ...PredefinedEventList.ClickEvent,
+  conditionCallback: ({ release }) =>
+    release !== undefined && release.durationMs <= 500,
+} satisfies EventProps<string>
+```
+
+在主线程把定义放入 `eventList`。在 Worker 内从 `react-stay-canvas/worker` 导入相同的定义和类型，在 `setup` 中调用 `canvas.registerEvent(quickRelease)`。点击仍按松开位置选择目标，拖动仍独立收尾。
+
+**升级已有定义。** 旧版本在自定义条件之前执行默认限制。若只想增加限制，请在条件里显式调用 `PredefinedEventList.ClickEvent.conditionCallback(props)`，再判断自己的条件。仅展开默认对象后覆盖回调会替换原判断。要添加成功回调等字段时，用 `EventProps<string>` 声明扩展，默认对象的类型只包含实际字段。
 
 ## `pressedKeys`、焦点和平台差异
 

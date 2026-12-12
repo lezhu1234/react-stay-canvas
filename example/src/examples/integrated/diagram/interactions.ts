@@ -129,11 +129,11 @@ export const DiagramDragStartEvent: typeof PredefinedEventList.DragStartEvent = 
     !isSpacePressed(e.pressedKeys),
 }
 
-export const DiagramClickEvent: typeof PredefinedEventList.ClickEvent = {
+export const DiagramClickEvent: EventProps<string> = {
   ...PredefinedEventList.ClickEvent,
   conditionCallback: (props) =>
     !props.store.get("diagramSpacePointer") &&
-    Boolean(PredefinedEventList.ClickEvent.conditionCallback?.(props)),
+    PredefinedEventList.ClickEvent.conditionCallback(props),
   successCallback: ({ store }) => {
     store.set("diagramSpaceActivation", false)
   },

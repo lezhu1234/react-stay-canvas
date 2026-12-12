@@ -1,5 +1,5 @@
 import Canvas from "../../../canvas"
-import type { EventProps, StayEventProps } from "../../../types/events"
+import type { EventProps, PointerRelease, StayEventProps } from "../../../types/events"
 import {
   CoordinateSystem,
   type CoordinateFrame,
@@ -40,7 +40,6 @@ type PointerMappingContext = {
   coordinates: CoordinateSystem
 }
 
-const CLICK_MAX_DURATION_MS = 500
 const DRAG_START_DISTANCE = 10
 
 function pointerTravel(coordinates: PointerCoordinates): number {
@@ -98,6 +97,7 @@ export class EventRuntime<EventName extends string, Origin = Event> {
   ): EvaluatedActions<EventName, Origin> {
     const triggerEvents: EvaluatedActions<EventName, Origin> = {}
     const namesAtStart = this.registry.names()
+    const release = this.pointerRelease(input, coordinates)
 
     namesAtStart.forEach((eventName) => {
       const registered = this.registry.getRegistered(
@@ -112,7 +112,12 @@ export class EventRuntime<EventName extends string, Origin = Event> {
         input,
         coordinates
       )
-      if (!this.conditionPasses(registered.definition, actionEvent)) return
+      if (!registered.definition.conditionCallback({
+        e: actionEvent,
+        release,
+        store: this.context.store,
+        stateStore: this.context.stateStore,
+      })) return
 
       this.runSuccess(registered, actionEvent, input)
       triggerEvents[eventName] = {
@@ -137,26 +142,20 @@ export class EventRuntime<EventName extends string, Origin = Event> {
     const { definition, role, scope } = registered
     const matchesTrigger = input.rawAction?.trigger === definition.trigger
     if (role.kind === "ordinary") return matchesTrigger
-    if (role.kind === "click-terminal") {
-      return matchesTrigger && this.isClickRelease(input, coordinates)
-    }
     if (role.phase === "start") {
       return matchesTrigger && input.sessionTransition?.phase === "start"
     }
     return this.shouldUpdateGesture(role, scope, matchesTrigger, input, coordinates)
   }
 
-  private isClickRelease(input: EventInput<Origin>, coordinates?: PointerCoordinates) {
-    const { pointerSession, sessionTransition } = input
-    if (
-      sessionTransition?.phase !== "end" || sessionTransition.outcome !== "released" ||
-      pointerSession?.id === undefined || !coordinates
-    ) {
-      return false
-    }
-    return Date.now() - pointerSession.startedAt < CLICK_MAX_DURATION_MS &&
-      pointerTravel(coordinates) < DRAG_START_DISTANCE &&
-      !this.activatedDragSessions.has(pointerSession.id)
+  private pointerRelease(input: EventInput<Origin>, coordinates?: PointerCoordinates): PointerRelease | undefined {
+    const durationMs = input.sessionTransition?.releaseDurationMs
+    if (durationMs === undefined || !input.pointerSession || !coordinates) return
+    return Object.freeze({
+      durationMs,
+      viewDistance: pointerTravel(coordinates),
+      dragActivated: this.activatedDragSessions.has(input.pointerSession.id),
+    })
   }
 
   private shouldUpdateGesture(
@@ -295,17 +294,6 @@ export class EventRuntime<EventName extends string, Origin = Event> {
     if (sessionId !== undefined && (phase === "start" || phase === "continue")) {
       this.pointerMappingContexts.set(sessionId, mappingContext)
     }
-  }
-
-  private conditionPasses(
-    event: StayEventProps<EventName, never, never, Origin>,
-    actionEvent: NormalizedActionEvent<EventName>
-  ) {
-    return event.conditionCallback({
-      e: actionEvent,
-      store: this.context.store,
-      stateStore: this.context.stateStore,
-    })
   }
 
   private runSuccess(

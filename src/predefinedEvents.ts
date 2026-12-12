@@ -40,11 +40,15 @@ export const RedoEvent: EventProps<PredefinedKeyEventName> = {
   },
 }
 
-export const ClickEvent: EventProps<PredefinedMouseEventName> = {
+export const ClickEvent = {
   name: "click",
   trigger: MOUSE_EVENTS.MOUSE_UP,
-  conditionCallback: () => true,
-}
+  conditionCallback: ({ release }) =>
+    release !== undefined &&
+    release.durationMs < 500 &&
+    release.viewDistance < 10 &&
+    !release.dragActivated,
+} as const satisfies EventProps<string>
 
 export const MousemoveEvent: EventProps<PredefinedMouseEventName> = {
   name: "mousemove",

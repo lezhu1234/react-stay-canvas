@@ -54,11 +54,10 @@ import {
   COORDINATE_CONSOLE_CONTROL_NAMES,
   coordinateConsoleControlRects,
   coordinateConsoleIsCompact,
+  coordinateHeadingLayout,
   createCoordinateCamera,
   createCoordinateProjection,
-  coordinateHeadingLayout,
   createCoordinateSceneLayout,
-  createFrontFacingPanelDefinition,
   createPlaneBevelFaceProfile,
   createPlaneBasis,
   createPlaneDefinitions,
@@ -1812,29 +1811,13 @@ function updateCornerLinks(
 
 function updateScenePanelGeometry(
   panel: PhysicalPanelRuntime,
-  frame: Readonly<Rect>,
-  runtime: StackRuntime,
+  definition: PlaneDefinition,
   thickness: number,
   bevelRadius: number,
-  bevelSegments: number,
-): PlaneDefinition {
-  const definition = createFrontFacingPanelDefinition(
-    runtime.viewSize.width,
-    runtime.viewSize.height,
-    frame,
-    runtime.definitions,
-  )
+) {
   const basis = createPlaneBasis(definition)
-  const worldWidth = Math.hypot(
-    definition.worldQuad[1][0] - definition.worldQuad[0][0],
-    definition.worldQuad[1][1] - definition.worldQuad[0][1],
-    definition.worldQuad[1][2] - definition.worldQuad[0][2],
-  )
-  const worldHeight = Math.hypot(
-    definition.worldQuad[3][0] - definition.worldQuad[0][0],
-    definition.worldQuad[3][1] - definition.worldQuad[0][1],
-    definition.worldQuad[3][2] - definition.worldQuad[0][2],
-  )
+  const worldWidth = Math.hypot(...basis.horizontal)
+  const worldHeight = Math.hypot(...basis.vertical)
   const safeBevelRadius = Math.min(bevelRadius, worldWidth * 0.18, worldHeight * 0.18)
   const face = createPlaneBevelFaceProfile(definition, basis, safeBevelRadius)
   panel.face.setGeometry(roundedRectMeshGeometry(
@@ -1843,7 +1826,7 @@ function updateScenePanelGeometry(
     face.rect,
     face.radiusX,
     face.radiusY,
-    bevelSegments,
+    6,
     thickness / 2,
   ))
   panel.depth.setGeometry(planeVolumeGeometry(
@@ -1851,9 +1834,9 @@ function updateScenePanelGeometry(
     basis,
     thickness,
     safeBevelRadius,
-    bevelSegments,
+    6,
   ))
-  return definition
+  return { definition, basis }
 }
 
 function createPanelText({
@@ -2328,29 +2311,18 @@ function updateHeroOverlay(
   viewSize: Readonly<{ width: number; height: number }>,
   copy: Readonly<{ eyebrow: string; first: string; second: string; compact: string; subtitle: string }>,
 ) {
-  const { x, y: titleY, size: titleSize, compact } = coordinateHeadingLayout(viewSize.width, viewSize.height)
-  const titleWeight = compact ? 600 : 400
-  const lineGap = titleSize * 0.98
-  overlay.eyebrow.update({
-    x,
-    y: 0,
-    text: "",
-  })
-  overlay.titleFirst.update({
-    x,
-    y: titleY,
-    text: compact ? copy.compact : copy.first,
-    font: { fontFamily: '"Helvetica Neue", "PingFang SC", "Noto Sans CJK SC", sans-serif', size: titleSize, fontWeight: titleWeight },
-  })
-  overlay.titleSecond.update({
-    x,
-    y: titleY + lineGap,
-    text: compact ? "" : copy.second,
-    font: { fontFamily: '"Helvetica Neue", "PingFang SC", "Noto Sans CJK SC", sans-serif', size: titleSize, fontWeight: titleWeight },
-  })
+  const { x, y, size, compact } = coordinateHeadingLayout(viewSize.width, viewSize.height)
+  const font = {
+    fontFamily: '"Helvetica Neue", "PingFang SC", "Noto Sans CJK SC", sans-serif',
+    size,
+    fontWeight: compact ? 600 : 400,
+  }
+  overlay.eyebrow.update({ x, y: 0, text: "" })
+  overlay.titleFirst.update({ x, y, text: compact ? copy.compact : copy.first, font })
+  overlay.titleSecond.update({ x, y: y + size, text: compact ? "" : copy.second, font })
   overlay.subtitle.update({
     x,
-    y: titleY + lineGap * 2 + 10,
+    y: y + size * 2 + 10,
     // Keep the accessible copy in the semantic DOM, but preserve the open
     // installation gap between the hero and the first physical pane.
     text: "",
@@ -2491,19 +2463,109 @@ function updateOutputPanelOverlay(
   })
 }
 
+function updateCoordinateReadouts(
+  overlay: ConsolePanelOverlay,
+  probe: CoordinateProbe,
+  compact: boolean,
+  width: number,
+  centers: readonly number[],
+  labelY: number,
+  valueY: number,
+) {
+  const labelFont = { size: compact ? 10 : Math.min(18, width / 62), fontWeight: compact ? 520 : 400 }
+  const valueFont = { size: compact ? 17 : Math.min(20, width / 68), fontWeight: compact ? 560 : 350 }
+  const update = (
+    name: PlaneName, x: number,
+    labelColor: ReturnType<typeof rgba>, valueColor = labelColor,
+  ) => {
+    overlay[`${name}Label`].update({
+      x, y: labelY, text: name.toUpperCase(), font: labelFont, fillConfig: { color: labelColor },
+    })
+    overlay[`${name}Value`].update({
+      x, y: valueY, text: formatPoint(probe[name]), font: valueFont, fillConfig: { color: valueColor },
+    })
+  }
+  const accentAlpha = compact ? 0.94 : 1
+  update("client", centers[0], rgba(28, 32, 31, compact ? 0.72 : 1), rgba(22, 22, 22, compact ? 0.92 : 1))
+  update("view", centers[1], rgba(35, 76, 171, accentAlpha))
+  update("content", centers[2], rgba(31, 103, 66, accentAlpha))
+}
+
+function consoleButtonBounds(rect: Readonly<Rect>, compact: boolean, visible: boolean) {
+  const height = visible ? Math.min(compact ? 32 : 64, rect.width, rect.height) : 0
+  const width = compact ? Math.min(76, rect.width) : height
+  return {
+    x: rect.x + (rect.width - width) / 2,
+    y: rect.y + (rect.height - height) / 2,
+    width,
+    height,
+  }
+}
+
 function updateConsolePanelOverlay(
   overlay: ConsolePanelOverlay,
-  frame: Readonly<Rect> | undefined,
+  frame: Readonly<Rect>,
   probe: CoordinateProbe,
   viewport: Readonly<ViewportState>,
-  cssDisplay: Readonly<{ offsetX: number; offsetY: number; scaleX: number; scaleY: number }>,
+  cssDisplay: CoordinateDisplayState,
   eventEvidence: Readonly<CoordinateEventEvidence> | undefined,
 ) {
-  if (!frame) return
   const compact = coordinateConsoleIsCompact(frame)
-  const spacious = frame.height >= 130
-  const tall = frame.height >= 190
-  const controlRects = coordinateConsoleControlRects(frame)
+  updateConsoleFrame(overlay, frame, compact)
+  updateConsoleCoordinates(overlay, frame, compact, probe, eventEvidence)
+  updateConsoleScales(overlay, frame, compact, probe, viewport, cssDisplay.scaleX)
+  updateConsoleActions(overlay, frame, compact)
+}
+
+function updateConsoleFrame(overlay: ConsolePanelOverlay, frame: Readonly<Rect>, compact: boolean) {
+  const alpha = compact ? 0 : 1
+  overlay.topHighlight.update({
+    x1: frame.x + 10,
+    y1: frame.y + 1.5,
+    x2: frame.x + frame.width - 10,
+    y2: frame.y + 1.5,
+    strokeConfig: { color: rgba(255, 255, 252, alpha * 0.325), lineWidth: 1.4 },
+  })
+  overlay.bottomHighlight.update({
+    x1: frame.x + 14,
+    y1: frame.y + frame.height - 2,
+    x2: frame.x + frame.width - 14,
+    y2: frame.y + frame.height - 2,
+    strokeConfig: { color: rgba(255, 255, 255, alpha * 0.43), lineWidth: 1.3 },
+  })
+  overlay.topInnerRefraction.update({
+    x1: frame.x + 12,
+    y1: frame.y + 7,
+    x2: frame.x + frame.width - 12,
+    y2: frame.y + 7,
+    strokeConfig: { color: rgba(65, 72, 70, alpha * 0.11), lineWidth: 1.5 },
+  })
+  overlay.leftInnerRefraction.update({
+    x: frame.x - 3,
+    y: frame.y + 12,
+    width: 64,
+    height: frame.height - 24,
+    fillConfig: { color: rgba(65, 72, 70, alpha) },
+  })
+
+  const divider = (line: Line, x: number) => line.update({
+    x1: x,
+    y1: frame.y + (compact ? 14 : 30),
+    x2: x,
+    y2: frame.y + frame.height - (compact ? 14 : 34),
+    strokeConfig: { color: rgba(64, 75, 72, alpha * 0.1), lineWidth: 1 },
+  })
+  divider(overlay.firstDivider, frame.x + frame.width * 0.47)
+  divider(overlay.secondDivider, frame.x + frame.width * 0.795)
+}
+
+function updateConsoleCoordinates(
+  overlay: ConsolePanelOverlay,
+  frame: Readonly<Rect>,
+  compact: boolean,
+  probe: CoordinateProbe,
+  eventEvidence: Readonly<CoordinateEventEvidence> | undefined,
+) {
   const left = compact ? frame.x + 20 : frame.x + frame.width * 0.497
   const right = compact ? frame.x + frame.width - 20 : frame.x + frame.width * 0.755
   const width = right - left
@@ -2512,52 +2574,23 @@ function updateConsolePanelOverlay(
   const headingY = frame.y + (compact ? 8 : 27)
   const labelY = frame.y + (compact ? 23 : 47)
   const valueY = frame.y + (compact ? 40 : 92.5)
-  const detailY = frame.y + (compact ? 68 : 118)
 
-  overlay.topHighlight.update({
-    x1: frame.x + 10,
-    y1: frame.y + 1.5,
-    x2: frame.x + frame.width - 10,
-    y2: frame.y + 1.5,
-    strokeConfig: { color: rgba(255, 255, 252, compact ? 0 : 0.325), lineWidth: 1.4 },
-  })
-  overlay.bottomHighlight.update({
-    x1: frame.x + 14,
-    y1: frame.y + frame.height - 2,
-    x2: frame.x + frame.width - 14,
-    y2: frame.y + frame.height - 2,
-    strokeConfig: { color: rgba(255, 255, 255, compact ? 0 : 0.43), lineWidth: 1.3 },
-  })
-  overlay.topInnerRefraction.update({
-    x1: frame.x + 12,
-    y1: frame.y + 7,
-    x2: frame.x + frame.width - 12,
-    y2: frame.y + 7,
-    strokeConfig: { color: rgba(65, 72, 70, compact ? 0 : 0.11), lineWidth: 1.5 },
-  })
-  overlay.leftInnerRefraction.update({
-    x: frame.x - 3,
-    y: frame.y + 12,
-    width: 64,
-    height: frame.height - 24,
-    fillConfig: { color: rgba(65, 72, 70, compact ? 0 : 1) },
-  })
+  updateConsoleStatus(overlay, compact, left, right, headingY, eventEvidence)
+  updateCoordinateReadouts(overlay, probe, compact, frame.width, centers, labelY, valueY)
+  const arrowFont = { size: compact ? 14 : Math.min(16, frame.width / 62), fontWeight: 520 }
+  overlay.firstArrow.update({ x: arrows[0], y: valueY - 1, text: "→", font: arrowFont })
+  overlay.secondArrow.update({ x: arrows[1], y: valueY - 1, text: "→", font: arrowFont })
+}
 
-  overlay.firstDivider.update({
-    x1: frame.x + frame.width * 0.47,
-    y1: frame.y + (compact ? 14 : 30),
-    x2: frame.x + frame.width * 0.47,
-    y2: frame.y + frame.height - (compact ? 14 : 34),
-    strokeConfig: { color: rgba(64, 75, 72, compact ? 0 : 0.1), lineWidth: 1 },
-  })
-  overlay.secondDivider.update({
-    x1: frame.x + frame.width * 0.795,
-    y1: frame.y + (compact ? 14 : 30),
-    x2: frame.x + frame.width * 0.795,
-    y2: frame.y + frame.height - (compact ? 14 : 34),
-    strokeConfig: { color: rgba(64, 75, 72, compact ? 0 : 0.1), lineWidth: 1 },
-  })
-
+function updateConsoleStatus(
+  overlay: ConsolePanelOverlay,
+  compact: boolean,
+  left: number,
+  right: number,
+  headingY: number,
+  eventEvidence: Readonly<CoordinateEventEvidence> | undefined,
+) {
+  const mismatch = eventEvidence?.matchesFacade === false
   overlay.heading.update({
     x: left,
     y: headingY,
@@ -2567,191 +2600,30 @@ function updateConsolePanelOverlay(
   overlay.status.update({
     x: right,
     y: headingY + 2,
-    text: compact
-      ? eventEvidence?.matchesFacade === false ? "● MISMATCH" : ""
-      : "",
+    text: compact && mismatch ? "● MISMATCH" : "",
     font: { size: compact ? 10 : 12, fontWeight: 650 },
-    fillConfig: { color: eventEvidence?.matchesFacade === false
+    fillConfig: { color: mismatch
       ? rgba(229, 109, 72, 1)
       : rgba(33, 113, 76, eventEvidence ? 0.96 : 0.72) },
   })
-  const labelSize = compact ? 10 : Math.min(18, frame.width / 62)
-  const labelFont = { size: labelSize, fontWeight: compact ? 520 : 400 }
-  const valueFont = { size: compact ? 17 : Math.min(20, frame.width / 68), fontWeight: compact ? 560 : 350 }
-  const arrowFont = { size: compact ? 14 : Math.min(16, labelSize), fontWeight: 520 }
-  overlay.clientLabel.update({
-    x: centers[0],
-    y: labelY,
-    text: "CLIENT",
-    font: labelFont,
-    fillConfig: { color: rgba(28, 32, 31, compact ? 0.72 : 1) },
-  })
-  overlay.clientValue.update({
-    x: centers[0],
-    y: valueY,
-    text: formatPoint(probe.client),
-    font: valueFont,
-    fillConfig: { color: rgba(22, 22, 22, compact ? 0.92 : 1) },
-  })
-  overlay.firstArrow.update({ x: arrows[0], y: valueY - 1, text: "→", font: arrowFont })
-  overlay.viewLabel.update({
-    x: centers[1],
-    y: labelY,
-    text: "VIEW",
-    font: labelFont,
-    fillConfig: { color: rgba(35, 76, 171, compact ? 0.94 : 1) },
-  })
-  overlay.viewValue.update({
-    x: centers[1],
-    y: valueY,
-    text: formatPoint(probe.view),
-    font: valueFont,
-    fillConfig: { color: rgba(35, 76, 171, compact ? 0.94 : 1) },
-  })
-  overlay.clientDetail.update({
-    x: centers[0],
-    y: detailY,
-    text: "",
-    font: { size: 12, fontWeight: 620 },
-    fillConfig: { color: rgba(63, 74, 71, 0.82) },
-  })
-  overlay.viewDetail.update({
-    x: centers[1],
-    y: detailY,
-    text: "",
-    font: { size: 12, fontWeight: 620 },
-    fillConfig: { color: rgba(63, 74, 71, 0.82) },
-  })
-  overlay.secondArrow.update({ x: arrows[1], y: valueY - 1, text: "→", font: arrowFont })
-  overlay.contentLabel.update({
-    x: centers[2],
-    y: labelY,
-    text: "CONTENT",
-    font: labelFont,
-    fillConfig: { color: rgba(31, 103, 66, compact ? 0.94 : 1) },
-  })
-  overlay.contentValue.update({
-    x: centers[2],
-    y: valueY,
-    text: formatPoint(probe.content),
-    font: valueFont,
-    fillConfig: { color: rgba(31, 103, 66, compact ? 0.94 : 1) },
-  })
-  overlay.contentDetail.update({
-    x: centers[2],
-    y: detailY,
-    text: "",
-    font: { size: 12, fontWeight: 620 },
-    fillConfig: { color: rgba(63, 74, 71, 0.82) },
-  })
+}
 
+function updateConsoleScales(
+  overlay: ConsolePanelOverlay,
+  frame: Readonly<Rect>,
+  compact: boolean,
+  probe: CoordinateProbe,
+  viewport: Readonly<ViewportState>,
+  scale: number,
+) {
   const controlsAlpha = compact ? 0 : 1
-  const controlColor = rgba(25, 29, 28, compact ? 0.78 : 1)
-  const coordinateRailY = valueY + 33
-  overlay.coordinateRail.update({
-    x1: centers[0],
-    y1: coordinateRailY,
-    x2: centers[2],
-    y2: coordinateRailY,
-    strokeConfig: { color: rgba(66, 78, 74, 0), lineWidth: 1 },
-  })
-  const coordinateNodeColors = [
-    rgba(45, 87, 96, 0.84),
-    rgba(48, 91, 184, 0.84),
-    rgba(39, 119, 76, 0.84),
-  ] as const
-  overlay.coordinateNodes.forEach((node, index) => node.update({
-    x: centers[index],
-    y: coordinateRailY,
-    radius: 0,
-    fillConfig: { color: coordinateNodeColors[index] },
-  }))
-  const leftStart = frame.x + (compact ? 18 : frame.width * 0.048)
-  const leftEnd = frame.x + (compact ? frame.width * 0.3 : frame.width * 0.202)
-  const railStart = compact ? leftStart + 74 : leftStart
-  const railEnd = compact ? leftEnd - 54 : leftEnd
-  const railPosition = (scale: number) => railStart
-    + (railEnd - railStart) * Math.max(0, Math.min(1, (scale - 0.5) / 0.5))
-  const firstRailY = frame.y + (compact ? spacious ? 68 : 49 : frame.height * 0.63)
-  const secondRailY = firstRailY
-  const visualRailY = compact ? firstRailY : firstRailY - 3
-  overlay.displayHeading.update({
-    x: leftStart,
-    y: frame.y + (compact ? spacious ? 17 : 13 : 25),
-    text: compact ? "" : "CSS DISPLAY",
-    font: {
-      fontFamily: 'Arial, "Helvetica Neue", "PingFang SC", sans-serif',
-      size: compact ? 13 : 14,
-      fontWeight: 400,
-    },
-    fillConfig: { color: rgba(25, 28, 27, compact ? 0 : 1) },
-  })
-  overlay.displayResetButton.update({
-    x: 0,
-    y: 0,
-    width: 0,
-    height: 0,
-    fillConfig: { color: rgba(250, 248, 242, 0) },
-    strokeConfig: { color: rgba(69, 78, 75, 0), lineWidth: 1 },
-  })
-  overlay.displayReset.update({
-    x: 0,
-    y: 0,
-    text: "",
-    font: { size: 7, fontWeight: 620 },
-  })
-  overlay.scaleXLabel.update({
-    x: leftStart,
-    y: firstRailY + 12,
-    text: compact ? "" : "0.50",
-    font: { size: compact ? 11 : 15.5, fontWeight: 400 },
-    fillConfig: { color: rgba(45, 52, 50, compact ? 0 : 1) },
-  })
-  const scaleValueCenter = (railStart + railEnd) / 2
-  overlay.scaleXValue.update({
-    x: compact ? leftEnd : scaleValueCenter + 12,
-    y: compact ? firstRailY - 7 : firstRailY - 50,
-    text: compact ? "" : cssDisplay.scaleX.toFixed(2),
-    textAlign: "right",
-    font: { size: 20, fontWeight: compact ? 520 : 350 },
-    fillConfig: { color: rgba(35, 76, 171, compact ? 0 : 1) },
-  })
-  overlay.scaleXUnit.update({
-    x: scaleValueCenter + 18,
-    y: compact ? firstRailY - 7 : firstRailY - 50,
-    text: compact ? "" : "×",
-    textAlign: "left",
-    font: { size: 20, fontWeight: compact ? 520 : 350 },
-    fillConfig: { color: rgba(25, 29, 28, compact ? 0 : 1) },
-  })
-  overlay.scaleYLabel.update({
-    x: railEnd,
-    y: firstRailY + 12,
-    text: compact ? "" : "1.00",
-    textAlign: "right",
-    font: { size: compact ? 11 : 15.5, fontWeight: 400 },
-    fillConfig: { color: rgba(45, 52, 50, compact ? 0 : 1) },
-  })
-  overlay.scaleYValue.update({ x: 0, y: 0, text: "" })
+  const railStart = frame.x + (compact ? 18 + 74 : frame.width * 0.048)
+  const railEnd = frame.x + (compact ? frame.width * 0.3 - 54 : frame.width * 0.202)
   const viewportRailStart = frame.x + frame.width * 0.258
   const viewportRailEnd = frame.x + frame.width * 0.429
-  overlay.translateXLabel.update({
-    x: viewportRailStart,
-    y: secondRailY + 12,
-    text: compact ? "" : "20%",
-    font: { size: compact ? 12 : 15.5, fontWeight: 400 },
-    fillConfig: { color: rgba(45, 52, 50, compact ? 0 : 1) },
-  })
-  overlay.translateXValue.update({
-    x: viewportRailEnd,
-    y: secondRailY + 12,
-    text: compact ? "" : "300%",
-    textAlign: "right",
-    font: { size: compact ? 13 : 15.5, fontWeight: 400 },
-    fillConfig: { color: rgba(45, 52, 50, compact ? 0 : 1) },
-  })
-  overlay.translateYLabel.update({ x: 0, y: 0, text: "" })
-  overlay.translateYValue.update({ x: 0, y: 0, text: "" })
+  const railY = frame.y + (compact ? frame.height >= 130 ? 68 : 49 : frame.height * 0.63)
+  const visualRailY = compact ? railY : railY - 3
+  const scalePosition = railStart + (railEnd - railStart) * Math.max(0, Math.min(1, (scale - 0.5) / 0.5))
   const updateRail = (
     rail: Line,
     fill: Line,
@@ -2790,7 +2662,7 @@ function updateConsolePanelOverlay(
     railStart,
     railEnd,
     visualRailY,
-    railPosition(cssDisplay.scaleX),
+    scalePosition,
     rgba(0, 60, 160, 0.96),
   )
   const viewportRailPosition = viewportRailStart + (viewportRailEnd - viewportRailStart)
@@ -2806,53 +2678,54 @@ function updateConsolePanelOverlay(
     rgba(0, 60, 160, 0.96),
   )
 
-  const viewportLeft = compact ? frame.x + frame.width * 0.735 : viewportRailStart
-  overlay.viewportHeading.update({
-    x: viewportLeft,
-    y: frame.y + (compact ? spacious ? 17 : 13 : 25),
-    text: compact ? "" : "V\u200cI\u200cE\u200cW\u200cP\u200cO\u200cR\u200cT",
-    font: {
-      fontFamily: 'Arial, "Helvetica Neue", "PingFang SC", sans-serif',
-      size: compact ? 13 : 14.25,
-      fontWeight: 400,
-    },
-    fillConfig: { color: rgba(25, 28, 27, compact ? 0 : 1) },
+  // Compact consoles mount with empty rail captions and show only actions.
+  if (compact) return
+  const heading = (shape: StayText, x: number, text: string, size: number) => shape.update({
+    x, y: frame.y + 25, text,
+    font: { fontFamily: 'Arial, "Helvetica Neue", "PingFang SC", sans-serif', size, fontWeight: 400 },
+    fillConfig: { color: rgba(25, 28, 27, 1) },
   })
-  const viewportValueCenter = (viewportRailStart + viewportRailEnd) / 2
-  const viewportValueY = frame.y + (compact ? spacious ? 19 : 15 : 51)
-  const viewportValueFont = { size: compact ? 11 : 20, fontWeight: compact ? 520 : 350 }
+  heading(overlay.displayHeading, railStart, "CSS DISPLAY", 14)
+  heading(overlay.viewportHeading, viewportRailStart, "V\u200cI\u200cE\u200cW\u200cP\u200cO\u200cR\u200cT", 14.25)
+  const tick = (shape: StayText, x: number, text: string, textAlign: CanvasTextAlign) => shape.update({
+    x, y: railY + 12, text, textAlign,
+    font: { size: 15.5, fontWeight: 400 },
+    fillConfig: { color: rgba(45, 52, 50, 1) },
+  })
+  tick(overlay.scaleXLabel, railStart, "0.50", "left")
+  tick(overlay.scaleYLabel, railEnd, "1.00", "right")
+  tick(overlay.translateXLabel, viewportRailStart, "20%", "left")
+  tick(overlay.translateXValue, viewportRailEnd, "300%", "right")
+
+  const font = { size: 20, fontWeight: 350 }
+  const blue = { color: rgba(35, 76, 171, 1) }
+  const ink = { color: rgba(25, 29, 28, 1) }
+  const scaleCenter = (railStart + railEnd) / 2
+  overlay.scaleXValue.update({
+    x: scaleCenter + 12, y: railY - 50, text: scale.toFixed(2), font, fillConfig: blue,
+  })
+  overlay.scaleXUnit.update({
+    x: scaleCenter + 18, y: railY - 50, text: "×", font, fillConfig: ink,
+  })
+  const center = (viewportRailStart + viewportRailEnd) / 2
+  const y = frame.y + 51
   overlay.viewportStatus.update({
-    x: compact ? frame.x + frame.width - 18 : viewportValueCenter - 8,
-    y: viewportValueY,
-    text: compact ? "" : `${Math.round(probe.viewSize.width)}`,
-    textAlign: "right",
-    font: viewportValueFont,
-    fillConfig: { color: rgba(35, 76, 171, compact ? 0 : 1) },
+    x: center - 8, y, text: String(Math.round(probe.viewSize.width)), font, fillConfig: blue,
   })
-  overlay.viewportSeparator.update({
-    x: viewportValueCenter + 2,
-    y: viewportValueY,
-    text: compact ? "" : "×",
-    textAlign: "center",
-    font: viewportValueFont,
-    fillConfig: { color: rgba(25, 29, 28, compact ? 0 : 1) },
-  })
+  overlay.viewportSeparator.update({ x: center + 2, y, text: "×", font, fillConfig: ink })
   overlay.viewportHeight.update({
-    x: viewportValueCenter + 14,
-    y: viewportValueY,
-    text: compact ? "" : `${Math.round(probe.viewSize.height)}`,
-    textAlign: "left",
-    font: viewportValueFont,
-    fillConfig: { color: rgba(35, 76, 171, compact ? 0 : 1) },
+    x: center + 14, y, text: String(Math.round(probe.viewSize.height)), font, fillConfig: blue,
   })
   overlay.viewportScale.update({
-    x: viewportValueCenter + 55,
-    y: viewportValueY + 1,
-    text: compact ? "" : `· ${Math.round(viewport.scale * 100)}%`,
-    textAlign: "left",
-    font: { size: compact ? 11 : 14, fontWeight: 400 },
-    fillConfig: { color: rgba(45, 52, 50, compact ? 0 : 1) },
+    x: center + 55, y: y + 1, text: `· ${Math.round(viewport.scale * 100)}%`,
+    font: { size: 14, fontWeight: 400 },
+    fillConfig: { color: rgba(45, 52, 50, 1) },
   })
+}
+
+function updateConsoleActions(overlay: ConsolePanelOverlay, frame: Readonly<Rect>, compact: boolean) {
+  const controlRects = coordinateConsoleControlRects(frame)
+  const controlColor = rgba(25, 29, 28, compact ? 0.78 : 1)
   const actionNames = compact
     ? (["css-reset", "zoom-in", "zoom-out", "viewport-reset", "evidence"] as const)
     : (["css-reset", "viewport-reset", "pan", "pan", "pan"] as const)
@@ -2861,32 +2734,28 @@ function updateConsolePanelOverlay(
     const rect = controlRects[name]
     const visible = rect.width > 0 && rect.height > 0 && name !== "pan"
     const evidence = name === "evidence"
-    const buttonSize = visible
-      ? Math.min(compact ? 32 : 64, Math.min(rect.width, rect.height))
-      : 0
+    const alpha = visible ? 1 : 0
+    const bounds = consoleButtonBounds(rect, compact, visible)
     button.update({
-      x: rect.x + (rect.width - buttonSize) / 2,
-      y: rect.y + (rect.height - buttonSize) / 2,
-      width: buttonSize,
-      height: buttonSize,
+      ...bounds,
       fillConfig: { color: evidence
-        ? rgba(238, 246, 240, visible ? 0.22 : 0)
-        : rgba(250, 248, 242, visible ? 0.24 : 0) },
+        ? rgba(238, 246, 240, alpha * 0.22)
+        : rgba(250, 248, 242, alpha * 0.24) },
       strokeConfig: { color: evidence
-        ? rgba(39, 119, 76, visible ? 0.38 : 0)
-        : rgba(69, 78, 75, visible ? 0.32 : 0), lineWidth: 1 },
+        ? rgba(39, 119, 76, alpha * 0.38)
+        : rgba(69, 78, 75, alpha * 0.32), lineWidth: 1 },
     })
-    const left = rect.x + (rect.width - buttonSize) / 2 + 2
-    const top = rect.y + (rect.height - buttonSize) / 2 + 2
-    const right = left + buttonSize - 4
-    const bottom = top + buttonSize - 4
+    const left = bounds.x + 2
+    const top = bounds.y + 2
+    const right = left + bounds.width - 4
+    const bottom = top + bounds.height - 4
     const [topBevel, leftBevel, bottomBevel, rightBevel] = overlay.viewportButtonBevels.slice(
       index * 4,
       index * 4 + 4,
     )
     const bevelGap = compact ? 0 : 5
-    const light = rgba(255, 255, 252, visible ? 0.32 : 0)
-    const shade = rgba(67, 74, 72, visible ? 0.14 : 0)
+    const light = rgba(255, 255, 252, alpha * 0.32)
+    const shade = rgba(67, 74, 72, alpha * 0.14)
     topBevel.update({
       x1: left + bevelGap,
       y1: top,
@@ -2919,15 +2788,20 @@ function updateConsolePanelOverlay(
   overlay.viewportActions.forEach((action, index) => {
     const name = actionNames[index]
     const rect = controlRects[name]
+    const style = compact
+      ? { offset: 5, size: 9, fontWeight: 400 }
+      : name === "css-reset"
+        ? { offset: 14, size: 32, fontWeight: 400 }
+        : { offset: 16, size: 36, fontWeight: 300 }
     action.update({
       x: rect.x + rect.width / 2,
-      y: rect.y + rect.height / 2 - (compact ? 5 : index === 0 ? 14 : index === 1 ? 16 : 8),
+      y: rect.y + rect.height / 2 - style.offset,
       text: compact
         ? ["CSS", "ZOOM +", "ZOOM −", "RESET", "PROOF"][index]
         : name === "css-reset" ? "□" : "",
       font: {
-        size: compact ? 9 : index === 0 ? 32 : index === 1 ? 36 : 24,
-        fontWeight: compact ? 400 : index === 1 ? 300 : 400,
+        size: style.size,
+        fontWeight: style.fontWeight,
       },
       fillConfig: { color: controlColor },
     })
@@ -3418,7 +3292,7 @@ function updateCoordinatePlaneTicks(
   plane.overlay.xTicks.forEach((tick, index, ticks) => {
     const localX = plotInsets.left + 8
       + (plane.width - plotInsets.left - plotInsets.right - 16) * index / (ticks.length - 1)
-    const localY = plotBottom + 8
+    const localY = plotBottom + (plane.presentation.projectedWidth < 250 ? plotInsets.bottom * 0.6 : 8)
     const position = projectPlanePoint(plane, { x: localX, y: localY })
     tick.update({
       ...position,
@@ -3427,13 +3301,12 @@ function updateCoordinatePlaneTicks(
     })
   })
   plane.overlay.yTicks.forEach((tick, index, ticks) => {
-    const localX = plotInsets.left - 8
+    const localX = plotInsets.left - 4
     const localY = plotBottom
       - (plotBottom - PLANE_PLOT_TOP) * index / (ticks.length - 1)
     const position = projectPlanePoint(plane, { x: localX, y: localY })
     tick.update({
-      x: position.x - 3,
-      y: position.y,
+      ...position,
       text: String(Math.round((range.y + range.height * localY / plane.height) / 10) * 10),
       fillConfig: { color: tickColor },
     })
@@ -3455,6 +3328,35 @@ function updateCoordinatePlaneFocus(
   }
   plane.overlay.title.update({
     fillConfig: { color: { ...plane.stroke, a: active ? 0.9 : 0.72 } },
+  })
+}
+
+function updatePlaneReadout(
+  plane: PlaneRuntime,
+  name: PlaneName,
+  value: Readonly<Coordinate>,
+  localPoint: Readonly<Coordinate>,
+  contentPoint: Readonly<Coordinate> | undefined,
+) {
+  const valueOnRight = localPoint.x < plane.width / 2
+  const labelRise = Math.max(
+    32,
+    Math.min(72, plane.presentation.projectedWidth * POINT_LABEL_RISE_RATIO[name]),
+  )
+  // Keep the readout clear of both the title and the probe's connecting line.
+  const titleBottom = plane.labelY + plane.presentation.detailSize + 4
+  const pointY = contentPoint?.y ?? 0
+  const labelY = pointY < titleBottom + 14 ? pointY + 26 : pointY - labelRise
+  plane.overlay.value.update({
+    x: contentPoint
+      ? contentPoint.x + (valueOnRight ? plane.presentation.valueOffset : -plane.presentation.valueOffset)
+      : 0,
+    y: Math.max(titleBottom, labelY),
+    text: `(${formatPoint(value)})`,
+    textAlign: valueOnRight ? "left" : "right",
+    fillConfig: {
+      color: { ...colors.orange, a: contentPoint && plane.detailsVisible ? 1 : 0 },
+    },
   })
 }
 
@@ -3512,22 +3414,7 @@ function updateCoordinatePlaneProbe({
     fillConfig: { color: rgba(229, 109, 72, contentPoint ? 0.03 : 0) },
     strokeConfig: { color: rgba(229, 109, 72, contentPoint ? 0.52 : 0), lineWidth: 1.1 },
   })
-  const valueOnRight = localPoint.x < plane.width * 0.72
-  const labelRise = Math.max(
-    32,
-    Math.min(72, plane.presentation.projectedWidth * POINT_LABEL_RISE_RATIO[name]),
-  )
-  plane.overlay.value.update({
-    x: contentPoint
-      ? contentPoint.x + (valueOnRight ? plane.presentation.valueOffset : -plane.presentation.valueOffset)
-      : 0,
-    y: contentPoint ? Math.max(9, contentPoint.y - labelRise) : 0,
-    text: `(${formatPoint(value)})`,
-    textAlign: valueOnRight ? "left" : "right",
-    fillConfig: {
-      color: { ...colors.orange, a: contentPoint && plane.detailsVisible ? 1 : 0 },
-    },
-  })
+  updatePlaneReadout(plane, name, value, localPoint, contentPoint)
   if (name === "content") {
     updateViewportProjection(
       plane,
@@ -3643,32 +3530,12 @@ function updateCoordinateMappingLinks(
 
 function updateCoordinateSignal(
   runtime: StackRuntime,
-  sceneLayout: Readonly<CoordinateSceneLayout>,
+  output: ReturnType<typeof updateCoordinatePhysicalPanels>,
   sample: CoordinateProbe,
   points: Readonly<Partial<Record<PlaneName, Coordinate>>>,
   worldPoints: Readonly<Partial<Record<PlaneName, Vector3>>>,
   clientToRootView: CoordinateSceneUpdateInput["clientToRootView"],
 ) {
-  const outputDefinition = updateScenePanelGeometry(
-    runtime.outputPanel,
-    sceneLayout.output,
-    runtime,
-    OUTPUT_PANEL_THICKNESS,
-    OUTPUT_PANEL_BEVEL_RADIUS,
-    6,
-  )
-  const outputBasis = createPlaneBasis(outputDefinition)
-  runtime.outputPanel.edgeTint.setGeometry(rectMeshGeometry(
-    outputDefinition,
-    outputBasis,
-    {
-      x: -5,
-      y: 3,
-      width: 10,
-      height: Math.max(0, outputDefinition.height - 6),
-    },
-    OUTPUT_PANEL_THICKNESS / 2 + 0.002,
-  ))
   const updateSignalMesh = (
     index: 0 | 1 | 2,
     start: Readonly<Vector3> | undefined,
@@ -3680,9 +3547,9 @@ function updateCoordinateSignal(
   updateSignalMesh(1, worldPoints.view, worldPoints.content)
   const outputPoint = clientToRootView?.(sample.client)
   const outputWorldPoint = outputPoint
-    ? planeWorldPoint(outputDefinition, outputBasis, {
-      x: outputPoint.x - sceneLayout.output.x,
-      y: outputPoint.y - sceneLayout.output.y,
+    ? planeWorldPoint(output.definition, output.basis, {
+      x: outputPoint.x - output.frame.x,
+      y: outputPoint.y - output.frame.y,
     }, OUTPUT_PANEL_THICKNESS / 2 - 0.012)
     : undefined
   updateSignalMesh(2, worldPoints.content, outputWorldPoint)
@@ -3807,16 +3674,33 @@ function updateCoordinatePhysicalPanels(
   runtime: StackRuntime,
   sceneLayout: Readonly<CoordinateSceneLayout>,
 ) {
+  const projection = createCoordinateProjection(runtime.viewSize.width, runtime.viewSize.height)
+  const output = updateScenePanelGeometry(
+    runtime.outputPanel,
+    projection.groundedPanel(sceneLayout.output, runtime.definitions),
+    OUTPUT_PANEL_THICKNESS,
+    OUTPUT_PANEL_BEVEL_RADIUS,
+  )
+  runtime.outputPanel.edgeTint.setGeometry(rectMeshGeometry(
+    output.definition,
+    output.basis,
+    {
+      x: -5,
+      y: 3,
+      width: 10,
+      height: Math.max(0, output.definition.height - 6),
+    },
+    OUTPUT_PANEL_THICKNESS / 2 + 0.002,
+  ))
   updateOutputGroundEffects(runtime.outputSignal, sceneLayout.output)
   updateScenePanelGeometry(
     runtime.consolePanel,
-    sceneLayout.console,
-    runtime,
+    projection.groundedPanel(sceneLayout.console, runtime.definitions),
     CONSOLE_PANEL_THICKNESS,
     CONSOLE_PANEL_BEVEL_RADIUS,
-    6,
   )
   updateConsoleGroundEffects(runtime.outputSignal, sceneLayout.console)
+  return { ...output, frame: sceneLayout.output }
 }
 
 function updateCoordinateSceneOverlays({
@@ -3914,15 +3798,15 @@ function updateCoordinateScene({
   })
 
   updateCoordinateMappingLinks(runtime, sample, ranges, visibleContent, mappingFocus)
+  const output = updateCoordinatePhysicalPanels(runtime, sceneLayout)
   updateCoordinateSignal(
     runtime,
-    sceneLayout,
+    output,
     sample,
     points,
     worldPoints,
     clientToRootView,
   )
-  updateCoordinatePhysicalPanels(runtime, sceneLayout)
   updateCoordinateSceneOverlays({
     runtime,
     sceneLayout,
